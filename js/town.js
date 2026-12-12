@@ -23,7 +23,7 @@ function townDawn(T, night, report, weather) {
   // 0. buildings the crews started on yesterday are back up, and the Hall gets back what their collapse cost it
   const B = T.bldg, down = k => B[k].down;
   Object.values(B).forEach(b => { if (b.down && b.repairing) { b.down = b.repairing = false; T.hallHp = Math.min(T.hallMax, T.hallHp + BLDG.hallHit); T.news.push('rebuilt:' + b.key); } b.hp = b.max; });
-  (report.bldgLost || []).forEach(k => { T.news.push('wrecked:' + k); if ((T.mirrors || []).includes(k)) { T.mirrors = T.mirrors.filter(m => m !== k); T.news.push('mirror-lost:' + k); } });
+  (report.bldgLost || []).forEach(k => { T.wrecked = (T.wrecked || 0) + 1; T.news.push('wrecked:' + k); if ((T.mirrors || []).includes(k)) { T.mirrors = T.mirrors.filter(m => m !== k); T.news.push('mirror-lost:' + k); } });
   T.bldgHeat = T.bldgHeat.map((h, l) => h * .5 + ((report.bldgHit || [])[l] || 0));
   // 1. learn: exponential memory of where & what the machines sent
   const tot = report.laneCharge.reduce((a, b) => a + b, 0) || 1;

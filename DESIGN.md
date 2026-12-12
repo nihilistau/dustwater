@@ -36,6 +36,10 @@ The core pillars came out of the original brainstorm:
 - Tips: `TIPS` in main.js, each with a `when()` condition, shown once in the #tip box; seen ones are kept in `localStorage['dustwater-tips']`.
 - Rally (`rally()` in battle.js, `RALLY` in data.js): at night, click a road at x < 520 to send robots still in the open desert (x < 480) and any still queued to that road. They walk across, then carry on. Click a building or the Hall to change a side road's target, including robots already off the road. 3 charge per order, played as the mine whistle. The town's lane memory counts the road robots actually used. All towers are revealed when a battle starts, so rally lets a player react to them; the 480 limit and the walk across are the price.
 
+## The mine remembers (META in js/data.js)
+- `localStorage['dustwater-meta']` = `{ cores, owned, runs }`. Cores per run: nights lasted + town buildings wrecked + 8 for a win (`awardCores`, called by victory/defeat).
+- Unlocks (one-time): Old Solar Array (4 panels, 5), Mothballed Driller (6), Spare Battery Bank (cap 60, 20 charge, 6), Forgotten Cache (+3 dynamite, 4), Clockwork Owl (first scout each day costs no robot, 8). All are starting-position boosts; none changes the town. The sim plays without them.
+
 ## Weather, the barometer and sun mirrors
 - Weather is rolled two days ahead (`P.forecast`). The Barometer (Workshop: 2 scrap, 1 glass, 1 gear, once) shows those two days in the HUD.
 - From the night the town can field Tesla Coils, it buys one sun mirror a dawn (40 budget, no crew, max 4) and bolts it to a standing roof (Bank, Saloon, Store, Hotel, Smithy, Sheriff). Tesla damage = base x (0.75 + 0.1 x mirrors on standing roofs) x (0.6 + 0.4 x that day's sunshine): 105% with 3 mirrors on a sunny day, 69% in a dust storm. Wrecking a building with a mirror destroys it. The attack plan shows tonight's Tesla power once you've seen a coil.

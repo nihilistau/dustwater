@@ -72,6 +72,19 @@ const MIRRORS = { max: 4, cost: 40, base: .75, perMirror: .1, dim: .6, order: ['
 // The player's barometer: a one-time Workshop build that shows the next two days' weather.
 const BAROMETER = { scrap: 2, glass: 1, gear: 1 };
 
+// "The mine remembers": unlocks bought between runs with memory cores (earned per run: 1 a night survived,
+// 1 a building wrecked, +8 for a win). Each is a one-time purchase that applies to every new game.
+const META = {
+  win: 8,
+  unlocks: {
+    panel: { name: 'Old Solar Array', desc: 'Start with 4 solar panels instead of 3.', cost: 5 },
+    driller: { name: 'Mothballed Driller', desc: 'Start with a Driller in the mine.', cost: 6 },
+    battery: { name: 'Spare Battery Bank', desc: 'Start with 60 battery capacity and 20 charge.', cost: 6 },
+    dynamite: { name: 'Forgotten Cache', desc: 'Start with 3 extra dynamite.', cost: 4 },
+    owl: { name: 'Clockwork Owl', desc: 'The first scout each day costs no robot.', cost: 8 }
+  }
+};
+
 // Rally orders at night (the mine's steam whistle): cost in battery charge, and how far from the mine robots can still change road.
 const RALLY = { cost: 3, x: 480 };
 

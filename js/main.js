@@ -59,6 +59,24 @@ function maybeTip() {
 $('tip').addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b) return;
   if (b.dataset.a === 'tipoff') markTip('off'); else markTip($('tip').dataset.k); $('tip').classList.add('hidden'); maybeTip(); });
 
+// ---------- The mine remembers: unlocks between runs ----------
+const META_KEY = 'dustwater-meta';
+function meta() { try { const m = JSON.parse(localStorage.getItem(META_KEY)); return m && typeof m.cores === 'number' ? m : { cores: 0, owned: [], runs: 0 }; } catch (e) { return { cores: 0, owned: [], runs: 0 }; } }
+function saveMeta(m) { try { localStorage.setItem(META_KEY, JSON.stringify(m)); } catch (e) { } }
+const owns = k => meta().owned.includes(k);
+// Called once when a run ends; returns the cores earned.
+function awardCores(won) {
+  const T = G.town, m = meta(), wrecked = (T.wrecked || 0) + (won && G.battle ? G.battle.report.bldgLost.length : 0), n = (won ? G.night + 1 : G.night) + wrecked + (won ? META.win : 0);
+  m.cores += n; m.runs = (m.runs || 0) + 1; saveMeta(m); return n;
+}
+function showMeta() {
+  const m = meta(); modal.className = '';
+  modal.innerHTML = `<div class="panel howto"><h2>The Mine Remembers</h2><div class="sub">Every run leaves something behind in the deep works. Memory cores: <b>${m.cores}</b>. You earn 1 for every night you last, 1 for every town building you wreck, and ${META.win} more for a win. Unlocks apply to every new game.</div>`
+    + Object.keys(META.unlocks).map(k => { const u = META.unlocks[k], have = m.owned.includes(k);
+      return `<div class="row"><div class="grow"><div class="name">${u.name}${have ? ' ✓' : ''}</div><div class="desc">${u.desc}</div></div>${have ? '<span class="stat">Owned</span>' : `<button class="btn small" data-a="unlock" data-k="${k}" ${m.cores >= u.cost ? '' : 'disabled'}>${u.cost} cores</button>`}</div>`; }).join('')
+    + `<div style="text-align:center;margin-top:8px"><button class="btn" data-a="back">Back</button></div></div>`;
+}
+
 // ---------- Difficulty ----------
 const DIFF_KEY = 'dustwater-diff';
 function chosenDiff() { try { const d = localStorage.getItem(DIFF_KEY); return DIFFICULTY[d] ? d : 'normal'; } catch (e) { return 'normal'; } }
@@ -69,6 +87,8 @@ function newGame(withIntro) {
   G.diff = chosenDiff(); applyDifficulty();
   G.P = { day: 1, slots: 3, parts: { scrap: 4, gear: 1, wire: 2, glass: 1, dynamite: 1, barrel: 0, coil: 0 }, robots: { roller: 2, scrapper: 3, driller: 0, boomer: 0, gatling: 0, sparky: 0 },
     panels: 3, cap: 40, charge: 10, weather: WEATHER[0], forecast: [rollWeather(), rollWeather()], barometer: false, wrecks: {}, telegrams: [], lastReport: null };
+  const P = G.P; // the mine remembers
+  if (owns('panel')) P.panels++; if (owns('driller')) P.robots.driller++; if (owns('battery')) { P.cap = 60; P.charge = 20; } if (owns('dynamite')) P.parts.dynamite += 3;
   G.town = newTown(); G.night = 0; G.battle = null;
   if (withIntro) { G.screen = 'intro'; G.introT = 0; hideAll(); introui.classList.remove('hidden'); }
   else firstMorning();
@@ -83,7 +103,7 @@ function firstMorning() {
     ad: 'CONSOLIDATED AUTOMATA CO. - "Our Men Never Sleep." (Company dissolved 1851.)', mood: 'Calm' }, 'Morning, Day 1', () => startDay());
 }
 function startDay(resumed) {
-  const P = G.P; if (!resumed) P.slots = 3; G.screen = 'day'; G.todTarget = 0; G.battle = null; modal.classList.add('hidden'); bar.style.display = 'flex';
+  const P = G.P; if (!resumed) { P.slots = 3; P.owlUsed = false; } G.screen = 'day'; G.todTarget = 0; G.battle = null; modal.classList.add('hidden'); bar.style.display = 'flex';
   G.msg = P.day === 1 ? 'The sun is up and the panels are drinking it in. Scavenge parts, build robots, gather intel. At nightfall, send them down the roads to the Town Hall.' : `Day ${P.day}. ${P.weather.icon} ${P.weather.name}: your panels will make +${solarGain(P)} charge by nightfall.`;
   renderAll();
 }
@@ -141,12 +161,12 @@ function buildPower(kind) {
 }
 function cheapestRobot(P) { return ['roller', 'scrapper', 'boomer', 'driller', 'gatling', 'sparky'].find(k => P.robots[k] > 0); }
 function scout(lane) {
-  const P = G.P, T = G.town, k = cheapestRobot(P); if (P.slots < 1 || !k) return;
-  P.slots--; P.robots[k]--; SFX.whirr(160); setTimeout(() => SFX.gun(700, 'rifle'), 900);
+  const P = G.P, T = G.town, owl = owns('owl') && !P.owlUsed, k = owl ? 'owl' : cheapestRobot(P); if (P.slots < 1 || !k) return;
+  P.slots--; if (owl) P.owlUsed = true; else P.robots[k]--; SFX.whirr(160); setTimeout(() => SFX.gun(700, 'rifle'), 900);
   T.towers.forEach(t => { if (t.lane === lane) t.seen = true; }); if (T.bars[lane]) T.bars[lane].seen = true;
   T.paranoia = clamp(T.paranoia + 3, 0, 100);
   const n = T.towers.filter(t => t.lane === lane).length;
-  G.msg = `Your ${ROBOTS[k].name} crept down ${LANES[lane].name} and was shot to pieces, but not before it sent back a sketch: ${n} post${n === 1 ? '' : 's'}${T.bars[lane] ? ' and a barricade' : ''}.`;
+  G.msg = owl ? `The clockwork owl flew the length of ${LANES[lane].name} and came home with a sketch:` : `Your ${ROBOTS[k].name} crept down ${LANES[lane].name} and was shot to pieces, but not before it sent back a sketch: ${n} post${n === 1 ? '' : 's'}${T.bars[lane] ? ' and a barricade' : ''}.`;
   toast(`${LANES[lane].name} scouted`); renderAll();
 }
 function railOdds(T) { return Math.min(RAIL.guardMax, RAIL.guardStep * T.railJobs); }
@@ -228,7 +248,7 @@ function renderCard() {
   } else if (k === 'scout') {
     const r = cheapestRobot(P);
     h += `<h2>Scout a Road</h2><div class="sub">Send your cheapest robot down a road to sketch what the town built since dawn. It will not come back. Costs ☀.</div>`;
-    LANES.forEach((L, i) => { h += `<div class="row"><div class="grow"><div class="name">${L.name}</div><div class="desc">Known: ${knownLane(i)}</div></div><button class="btn small" data-a="scout" data-k="${i}" ${P.slots < 1 || !r ? 'disabled' : ''}>Send ${r ? ROBOTS[r].name : '—'} ☀</button></div>`; });
+    LANES.forEach((L, i) => { h += `<div class="row"><div class="grow"><div class="name">${L.name}</div><div class="desc">Known: ${knownLane(i)}</div></div><button class="btn small" data-a="scout" data-k="${i}" ${P.slots < 1 || (!r && !(owns('owl') && !P.owlUsed)) ? 'disabled' : ''}>${owns('owl') && !P.owlUsed ? 'Send the owl' : 'Send ' + (r ? ROBOTS[r].name : '—')} ☀</button></div>`; });
   } else if (k === 'plan') {
     let used = 0, assigned = {}; for (let l = 0; l < 3; l++) ROBOT_ORDER.forEach(r => { const n = G.plan[l][r] || 0; used += n * ROBOTS[r].charge; assigned[r] = (assigned[r] || 0) + n; });
     const have = ROBOT_ORDER.filter(r => P.robots[r] > 0);
@@ -313,7 +333,7 @@ cv.addEventListener('pointerdown', e => {
 function showMenu() {
   G.screen = 'menu'; hideAll(); G.tod = 1; modal.className = 'clear';
   const sv = loadSave();
-  modal.innerHTML = `<div class="menu">${sv ? `<button class="btn big" data-a="continue">▶ Continue (Day ${sv.P.day})</button>` : ''}<button class="btn ${sv ? '' : 'big'}" data-a="play">${sv ? 'New Game' : '▶ New Game'}</button><button class="btn" data-a="quick">Skip the intro</button><button class="btn" data-a="howto">How to play</button>
+  modal.innerHTML = `<div class="menu">${sv ? `<button class="btn big" data-a="continue">▶ Continue (Day ${sv.P.day})</button>` : ''}<button class="btn ${sv ? '' : 'big'}" data-a="play">${sv ? 'New Game' : '▶ New Game'}</button><button class="btn" data-a="quick">Skip the intro</button><button class="btn" data-a="howto">How to play</button><button class="btn" data-a="meta">🧠 The Mine Remembers (${meta().cores})</button>
     <div class="diff">${Object.keys(DIFFICULTY).map(k => `<button class="btn small ${chosenDiff() === k ? 'on' : ''}" data-a="diff" data-k="${k}" title="${DIFFICULTY[k].desc}">${DIFFICULTY[k].name}</button>`).join('')}</div>
     <div class="diffdesc">${DIFFICULTY[chosenDiff()].desc}${sv ? ' (for new games)' : ''}</div></div>`;
 }
@@ -342,26 +362,28 @@ function showGazette(gz, dateStr, cb) {
   G.gzCb = cb;
 }
 function victory() {
-  clearSave();
+  clearSave(); const cores = awardCores(true);
   G.todTarget = .2; renderHUD(); bar.innerHTML = ''; setTimeout(() => SFX.fanfare(), 1200);
   setTimeout(() => showGazette({ head: 'DUSTWATER ABANDONED', deck: `Town Hall falls on Night ${G.night + 1}; citizens board the eastbound train`, body: [
     'The last edition of this newspaper is being printed by hand on the platform. The Town Hall is a heap of bricks with a drill sticking out of it, and the machines have been seen calmly sweeping the main street.',
     'Mayor Pennywhistle, boarding the 6:15, said only: "They didn\'t even want the silver. They just wanted us gone." Sheriff Colt declined to comment and has taken up farming.',
-    'Witnesses report that, once the street was clear, a walking barrel with one red eye nailed a sign to the gate. It reads: MINE CLAIM CLEAR. DIRECTIVE COMPLETE.'],
+    'Witnesses report that, once the street was clear, a walking barrel with one red eye nailed a sign to the gate. It reads: MINE CLAIM CLEAR. DIRECTIVE COMPLETE.', `<i>The mine remembers: +${cores} memory cores. Spend them from the menu.</i>`],
     ad: 'FOR SALE: one town, slightly used. No reasonable offer refused.', mood: 'Gone' }, 'Final Edition', () => showMenu()), 1600);
 }
 function defeat() {
-  clearSave();
+  clearSave(); const cores = awardCores(false);
   G.todTarget = 0; bar.innerHTML = ''; SFX.bugle();
   showGazette({ head: 'THE CAVALRY ARRIVES!', deck: 'Troopers drive the machines into the old mine and seal it with dynamite', body: [
     `After ${G.town.lastNight} nights of clanking terror, the 6:15 from Fort Bridger pulled in with forty troopers, two cannons and a great deal of confidence. By noon the mine entrance was a wall of rubble.`,
     'Mayor Pennywhistle declared victory "on behalf of civilisation, silver, and the Town Hall, which is fine, thank you." A celebration is planned at the saloon.',
-    'Deep under the rubble, a faint whirring has been reported by the night watch. The Sheriff says it is "probably the wind." There is no wind in the mine.'],
+    'Deep under the rubble, a faint whirring has been reported by the night watch. The Sheriff says it is "probably the wind." There is no wind in the mine.', `<i>The mine remembers: +${cores} memory cores. Spend them from the menu.</i>`],
     ad: 'BLASTING CREWS WANTED for new seam. Danger pay. Do not open any doors.', mood: 'Triumphant' }, 'Morning after Night ' + G.town.lastNight, () => showMenu());
 }
 modal.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a;
-  if (a === 'diff') { try { localStorage.setItem(DIFF_KEY, b.dataset.k); } catch (e) { } showMenu(); }
+  if (a === 'meta') showMeta();
+  else if (a === 'unlock') { const m = meta(), u = META.unlocks[b.dataset.k]; if (u && m.cores >= u.cost && !m.owned.includes(b.dataset.k)) { m.cores -= u.cost; m.owned.push(b.dataset.k); saveMeta(m); SFX.build(); } showMeta(); }
+  else if (a === 'diff') { try { localStorage.setItem(DIFF_KEY, b.dataset.k); } catch (e) { } showMenu(); }
   else if (a === 'continue') continueGame();
   else if (a === 'play') { modal.classList.add('hidden'); newGame(true); }
   else if (a === 'quick') { modal.classList.add('hidden'); newGame(false); }

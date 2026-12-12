@@ -10,7 +10,7 @@ A reverse tower defence prototype. The town is the defender, and it's run by the
 It's 1879, and a silver boomtown digs a little too deep. Behind the rock is a sealed chamber of Consolidated Automata Co. robots, whose one remaining directive is *keep the mine claim clear of obstructions*. The town is the obstruction.
 
 ## Playing
-Choose a difficulty on the menu: Greenhorn, Prospector (normal) or Desperado. The run saves itself in your browser during each day, so **Continue** picks up where you left off. Tips appear the first time you reach each part of the game; "No more tips" turns them off.
+Choose a difficulty on the menu: Greenhorn, Prospector (normal) or Desperado. The run saves itself in your browser during each day, so **Continue** picks up where you left off. Tips appear the first time you reach each part of the game; "No more tips" turns them off. Every run, won or lost, earns memory cores (1 a night, 1 a wrecked building, +8 for a win) to spend on permanent unlocks under **The Mine Remembers**.
 
 ## The loop
 - **Day.** You get 3 blocks of daylight (☀). Spend them scavenging (Junkyard, Rail Yard, Deep Mine, last night's Battlefield), splicing the telegraph, scouting a road, or sabotaging the railroad. Building in the Workshop is free if you have the parts. Your solar panels charge the battery at nightfall, and weather matters.
