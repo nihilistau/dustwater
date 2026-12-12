@@ -2,7 +2,9 @@
 
 A reverse tower defence prototype. The town is the defender, and it's run by the computer. You are the old machines in the mine, and you send the waves.
 
-**To play:** open `index.html` in a browser (Chrome, Edge or Firefox). There's no build step and no server. The fonts load from Google Fonts, and fall back to system fonts if you're offline.
+**Play it online:** https://nihilistau.github.io/dustwater/
+
+**To play locally:** open `index.html` in a browser (Chrome, Edge or Firefox). There's no build step and no server. The fonts load from Google Fonts, and fall back to system fonts if you're offline.
 
 ![menu](docs/menu.png)
 
