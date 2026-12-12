@@ -137,8 +137,9 @@ const MIRRORS = { max: 4, cost: 40, base: .75, perMirror: .1, dim: .6, order: ['
 // The player's barometer: a one-time Workshop build that shows the next two days' weather.
 const BAROMETER = { scrap: 2, glass: 1, gear: 1 };
 
-// "The mine remembers": unlocks bought between runs with memory cores (earned per run: 1 a night survived,
-// 1 a building wrecked, +8 for a win). Each is a one-time purchase that applies to every new game.
+// "The mine remembers": unlocks bought between runs with memory cores. A run earns 1 core for each night
+// robots were actually sent out, 1 for each town building wrecked (including the night the run ends), and
+// +8 for a win. Staying in the mine banks charge and earns nothing. Unlocks apply to every new game.
 const META = {
   win: 8,
   unlocks: {
