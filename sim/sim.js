@@ -15,7 +15,7 @@ let SOURCES = null, OVERRIDES = {};
 function setOverrides(o) { OVERRIDES = o || {}; }
 function loadGame(seed) {
   const files = SOURCES || (SOURCES = ['art.js', 'data.js', 'town.js', 'battle.js'].map(f => fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8')));
-  const exportsList = 'newTown townDawn telegram gazette newBattle stepBattle LANES TOWERS ROBOTS ROBOT_ORDER SITES WEATHER SOLAR_PER_PANEL LAST_NIGHT RAIL BARRICADE TUNING BLDG BUILDINGS DIFFICULTY applyDifficultyLevel clamp'.split(' ');
+  const exportsList = 'newTown townDawn telegram gazette newBattle stepBattle LANES TOWERS ROBOTS ROBOT_ORDER SITES WEATHER SOLAR_PER_PANEL LAST_NIGHT RAIL BARRICADE TUNING BLDG BUILDINGS GUARD DIFFICULTY applyDifficultyLevel clamp'.split(' ');
   // Sound is a no-op here; every SFX.x() call just returns.
   const ctx = vm.createContext({ SFX: new Proxy({}, { get: () => () => { } }), console });
   vm.runInContext(`Math.random = (() => { let s = ${seed >>> 0 || 1}; return () => { s ^= s << 13; s >>>= 0; s ^= s >> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; })();`, ctx);
@@ -113,6 +113,8 @@ function playGame(g, opts) {
   // more than this much stronger than the weakest road.
   function targets(lane) {
     const t = [null, null, null]; if (!opts.bldg || lane === 1) return t;
+    // 'smart': leave a row alone once the town has put a guard post among its buildings
+    if (opts.bldg === 'smart' && T.towers.some(x => x.lane === lane && x.slot === g.GUARD)) return t;
     const up = g.BUILDINGS.filter(b => b.lane === lane && !T.bldg[b.key].down).map(b => b.key);
     t[lane] = opts.bldg === 'near' ? up[0] || null : g.BLDG.repairOrder.find(k => up.includes(k)) || null; return t;
   }
@@ -121,7 +123,14 @@ function playGame(g, opts) {
     const last = night + 1 >= T.lastNight;
     // Bank until the battery is (nearly) full, unless the Hall is already badly hurt: then finish it off.
     const finish = opts.finish !== false && T.hallHp < T.hallMax * .5 && P.charge >= 25;
-    if (opts.bank && P.charge < P.cap * .95 && !last && !finish) return plan;
+    if (opts.bank && P.charge < P.cap * .95 && !last && !finish) {
+      // opts.feint: once per saving cycle (battery at least 60% full), send two cheap robots down a road it doesn't mean to attack, so the town
+      // spends its next dawn there (its memory weighs where charge was sent)
+      if (opts.feint && !st.feinted && P.charge >= P.cap * .6) { st.feinted = true; const real = weakestLane(), fake = [0, 1, 2].filter(l => l !== real)[night % 2]; let n = 0;
+        ['scrapper', 'roller'].forEach(k => { while (n < 2 && (plan[fake][k] || 0) < P.robots[k]) { plan[fake][k] = (plan[fake][k] || 0) + 1; n++; } }); }
+      return plan;
+    }
+    st.feinted = false; // one feint per saving cycle
     const lane = weakestLane(); plan.lane = lane; let charge = P.charge;
     // opts.split: a squad of Drillers and Boomers (up to a third of the charge) goes at a building on a side road
     // while the rest of the wave takes the weakest road.
@@ -183,6 +192,9 @@ const STRATEGIES = {
   'best+bldg-near': { ...BEST, bldg: 'near' },
   'best+bldg+trestle': { ...BEST, bldg: 'perk', trestle: 'prestrike' },
   'best+split': { ...BEST, split: true },
+  'best+feint': { ...BEST, feint: true },
+  'best+bldg-smart': { ...BEST, bldg: 'smart' },
+  'smart': { ...BEST, bldg: 'smart', trestle: 'prestrike' },
 };
 if (require.main === module) {
   const n = +process.argv[2] || 200, seed = +process.argv[3] || 1, names = process.argv.slice(4).length ? process.argv.slice(4) : Object.keys(STRATEGIES);

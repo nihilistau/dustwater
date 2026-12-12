@@ -20,6 +20,9 @@ All bots see every tower (a human has to scout) and send everything down the lea
 - `+derail`: once the town is at least Nervous (the HUD shows this, and crates are only ordered when it's scared), splices the telegraph each day and derails the next train when a telegram mentions Denver crates. That includes the town's fake ones.
 - `+both`: prestrike and derail together.
 - `+bldg`: when the weakest road is a side road, sends the wave at the most valuable building standing there (the town's own repair order: Sheriff, Hotel, Bank...). `+bldg-near`: the first building on the road instead.
+- `+feint`: once per saving cycle (battery at least 60% full), sends two cheap robots down a road it doesn't plan to attack.
+- `+bldg-smart`: like `+bldg`, but leaves a row of buildings alone once the town has put a guard post among them.
+- `smart`: `+bldg-smart` plus the prestrike trestle.
 - `+split`: a squad of Drillers and Boomers (up to a third of the charge) goes at a building on a side road, and the rest of the wave takes the weakest road.
 
 ## Columns
@@ -70,6 +73,17 @@ best+split               1%      0%     0.4
 - With guard posts (the town guards a row of buildings after two nights of hits): `best+bldg` 19% / 22%, `best+bldg-near` 19% / 17%, `best+bldg+trestle` 33% / 30%. A little weaker, within noise. The bot doesn't switch roads when a guard goes up; a player would.
 - **The dice matter more than they look.** A change that only drew extra random numbers at dawn, without changing any rule, moved `best` from 19%/18% to 24%/21%. Differences under ~5 points between runs are noise.
 - Boomers only damage buildings when they were sent at one. An earlier version let Boomers heading for the Hall flatten buildings by accident, which raised `best` to 23-26%.
+
+## Smarter bots (13 Dec 2026, 300 games each)
+```
+strategy           seed 1  seed 2
+best+feint           1%      0%
+best+bldg-smart     19%     22%
+smart               32%     30%
+```
+- **Feinting backfires against this town.** It learns from a feint's mix of robots as well as its road: two Scrappers down a decoy road make it build Dynamite Shacks, which then shred the real wave. The feint robots are lost every cycle too. A human who feints with the robots they'll actually send (or with nothing) might do better. Worth a look if feints should be a real tactic: e.g. the town could weigh composition by how much charge it saw.
+- Avoiding guarded rows changes nothing for the bot: it rarely hits the same row twice anyway.
+- Weather and sun mirrors (added the same day) left `best` at 20% / 17% and prestrike at 32% / 30%.
 
 ## The first-wave fix (12 Dec 2026)
 Before: every win came from the first big wave around Night 4–5. Later waves did about 30 Hall damage on average, against ~1,200 for the first.
