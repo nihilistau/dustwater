@@ -3,7 +3,8 @@
 function pick(a, r) { return a[Math.floor((r || Math.random)() * a.length)]; }
 function newTown() {
   const T = { hallMax: 1800, hallHp: 1800, deputies: 3, budget: 0, towers: [], bars: [null, null, null], paranoia: 8, threat: [0, 0, 0], comp: { swarm: 0, armor: 0, boom: 0, ranged: 0 },
-    knowsTap: false, taps: 0, builds: [], belief: 1, nextId: 1, pop: 212, wiredDenver: false };
+    knowsTap: false, taps: 0, builds: [], belief: 1, nextId: 1, pop: 212,
+    denverOrders: 0, shipment: null, lastNight: LAST_NIGHT, railJobs: 0, repairs: 0, news: [] };
   addTower(T, 1, 1, 'rifle', true); addTower(T, 0, 2, 'rifle', true); addTower(T, 2, 3, 'rifle', true);
   return T;
 }
@@ -25,8 +26,13 @@ function townDawn(T, night, report, weather) {
   // 2. mood
   T.paranoia = clamp(T.paranoia + report.hallDmg / 30 + report.seen * .5 + report.towersLost * 4 - (report.seen === 0 ? 8 : 0), 0, 100);
   // 3. money: the boomtown keeps booming
-  let budget = 70 + 26 * night + Math.floor(T.paranoia / 3) + (weather && weather.townBonus || 0) + T.budget;
-  if (T.paranoia > 60 && !T.wiredDenver) { T.wiredDenver = true; budget += 60; T.builds.push({ note: 'denver' }); }
+  let budget = 70 + 26 * night + Math.floor(T.paranoia / 3) + (weather && weather.townBonus || 0) + T.budget - T.repairs;
+  T.repairs = 0;
+  // Denver crates come by rail: ordered at one dawn, they arrive the next, unless the train is derailed in between.
+  if (T.shipment && T.shipment.due <= night) { budget += RAIL.crates; T.shipment = null; T.builds.push({ note: 'crates' }); T.news.push('crates'); }
+  if (!T.shipment && ((T.paranoia > 60 && T.denverOrders === 0) || (T.paranoia > 80 && T.denverOrders === 1 && night >= 6))) {
+    T.denverOrders++; T.shipment = { due: night + 1 }; T.builds.push({ note: 'denver' });
+  }
   T.hallHp = Math.min(T.hallMax, T.hallHp + 60); T.vet = 1 + .06 * night; T.deputies = 3 + Math.floor(night / 2);
   T.towers.forEach(t => { t.hp = t.max; });
   T.bars.forEach(b => { if (b) b.hp = b.max; });
@@ -78,6 +84,7 @@ function telegram(T) {
   lines.push(`MACHINES EXPECTED BY ${lane(T.belief)} AGAIN STOP`);
   if (T.comp[top] > .5) lines.push(`WATCH FOR THE ${COMP_TELE[top]} STOP`);
   if (T.builds.some(b => b.note === 'denver')) lines.push('DENVER SENDING CRATES BY RAIL STOP');
+  else if (lie && Math.random() < .35) lines.push('DENVER SENDING CRATES BY RAIL STOP'); // bait for an ambush
   const from = pick(['SHERIFF COLT', 'MAYOR PENNYWHISTLE', 'DEPUTY HOLLIS']);
   return { text: `FROM ${from} TO ALL POSTS\n` + lines.join('\n') + '\nEND', lie };
 }
@@ -109,7 +116,16 @@ function gazette(T, night, report, P) {
   const moodLine = { Calm: 'Business at the saloon is brisk and the mood is good.', Uneasy: 'There is a nervousness in town. Sales of padlocks are up.', Nervous: 'The church bell now rings on the hour "for reassurance." It is not reassuring.', Panicked: 'Several families have packed their wagons "just in case." The Mayor calls them "un-Dustwaterian."', Hysterical: 'The Mayor has ordered every lantern lit all night. Citizens report seeing glowing red eyes "everywhere, including in the soup."' }[mood];
   body.push(moodLine);
   if (T.knowsTap) body.push('The telegraph office warns that the line "makes funny noises" and that messages "may not be private." The Sheriff says he has "a plan for that."');
-  if (night >= LAST_NIGHT - 4 && night < LAST_NIGHT) body.push(`A wire from Fort Bridger: the U.S. Cavalry will arrive by rail in ${LAST_NIGHT - night} day${LAST_NIGHT - night === 1 ? '' : 's'}. "Hold on, Dustwater."`);
+  const RAIL_NEWS = {
+    trestle: 'The Fort Bridger line was blown apart at Coyote Trestle yesterday. Repair crews say the Cavalry will be a day late. The Mayor says the Cavalry "was always going to be a day late."',
+    derail: 'The Denver train was derailed in the cutting below the old mine. Its crates, said to contain "modern defensive apparatus," were found open and empty. Sheriff Colt is "very upset about the crates."',
+    freight: 'A freight train was derailed below the mine. Nothing of value was taken but a crate of bolts and the engineer\'s lunch. The railroad is sending a strongly worded letter.',
+    foiled: 'Deputies guarding the railroad drove off a machine carrying dynamite. The rail guard will be doubled, and the deputies would like a raise.',
+    crates: 'Crates from Denver arrived on the morning train. The Sheriff will not say what was in them, but he is smiling, which is worse.'
+  };
+  T.news.forEach(n => body.splice(1, 0, RAIL_NEWS[n])); T.news = [];
+  const due = T.lastNight;
+  if (night >= due - 4 && night < due) body.push(`A wire from Fort Bridger: the U.S. Cavalry will arrive by rail in ${due - night} day${due - night === 1 ? '' : 's'}. "Hold on, Dustwater."`);
   const ads = ['FOR SALE: one mine cart, gently used, possibly haunted. Inquire at the Smithy.', 'LOST: one (1) bedframe from the junkyard. If found, do not reassemble.', "DR. FENWICK'S NERVE TONIC: for jitters, clanks, and visions of red eyes. 25¢.", 'WANTED: brave men for night watch. Must own hat.', 'GIDEON & SONS SANDBAGS - now in "extra sandy."'];
   return { head, deck, body, ad: pick(ads), mood };
 }

@@ -19,6 +19,12 @@ The core pillars came out of the original brainstorm:
 - A human using feints, recall, salvage and scouting should do better. The town outscales you after about Night 8, which is intentional.
 - Key knobs: Hall 1800 HP and armour ×0.7 (`B.hallArmor`), deputies `3 + night/2` firing from the Hall (range 230), `SOLAR_PER_PANEL = 4`, Hall regen 60/day.
 
+## Rail sabotage (RAIL in js/data.js, sabotage() in js/main.js)
+- A day action: ☀ plus dynamite. **Trestle** (2 dynamite): `T.lastNight` +1, max +3; the town pays 25 for repairs at the next dawn. **Derail** (1 dynamite): seizes the Denver crates if a shipment is in transit (4 scrap, 2 gears, 2 dynamite, 40% chance of a Gatling barrel); otherwise ordinary freight (a few scrap, wire, gears).
+- Denver crates now travel by rail. The town orders them at dawn when paranoia > 60 (and a second time above 80, from Night 6), and they arrive at the next dawn (+70 budget). That leaves one day to derail them. The telegraph reports the order; a town that knows you're tapping may send a fake one as bait.
+- Rail guard: ambush chance = 15% x jobs so far (max 60%). An ambush wastes the dynamite and costs your cheapest robot.
+- Not balance-tested yet. Delaying the Cavalry also gives the town more dawns to build, so it's a trade, not a free win.
+
 ## Sound (js/audio.js)
 - Everything is synthesised; there are no audio files. The context starts on the first click or key press (browser rule).
 - Combat sounds are throttled per kind (e.g. one rifle shot per 50 ms) and capped at 26 at once, so a 3× speed night stays readable. Story and UI sounds (bells, whistle, fanfare, bugle, clicks) skip the cap.
@@ -28,7 +34,6 @@ The core pillars came out of the original brainstorm:
 ## Ideas not built yet
 - Mid-wave rally flags, or splitting a wave between roads while it's live.
 - Weather forecasts (scouting the sky), and the town stealing sunlight with its own panels once it has Tesla tech.
-- Sabotaging the rail line to delay the Cavalry or a Denver shipment.
 - Robot modular assembly (chassis / legs / tool / cell) instead of fixed blueprints.
 - Persistent unlocks between runs ("the mine remembers").
 - A language-model Mayor that writes the Gazette and the telegrams from the actual game state, and can bluff.

@@ -105,11 +105,24 @@ function stepBattle(B, T, dt) {
 }
 function recallAll(B) { B.robots.forEach(r => { if (!r.dead) { B.returned[r.type] = (B.returned[r.type] || 0) + 1; r.dead = true; } }); B.robots = []; B.queues.forEach((q, i) => { q.forEach(t => B.returned[t] = (B.returned[t] || 0) + 1); B.queues[i] = []; }); B.over = true; }
 
+// Smoke rising from the railroad on the horizon after a sabotage, with a flash when it first goes off.
+function drawRailFx(c, f, t) {
+  const age = t - f.t0, y0 = HORIZON - 8;
+  for (let i = 0; i < 9; i++) {
+    const ph = (t * .22 + i / 9) % 1, grow = Math.min(1, age / 2);
+    const x = f.x + Math.sin(t * .8 + i * 2.1) * 5 + ph * 26, y = y0 - ph * 95 * grow, r = 5 + ph * 15;
+    c.globalAlpha = (1 - ph) * .7 * grow; circ(c, x, y, r, i % 2 ? '#6b5d55' : '#857468', 1.5);
+  }
+  c.globalAlpha = 1;
+  if (age < .7) { c.save(); c.translate(f.x, y0); c.scale(.4, .4); boomFx(c, 0, 0, age / .7, true); c.restore(); }
+}
+
 // ---------- Draw the battlefield (also used by day view) ----------
 function drawWorld(c, G, t) {
   const tod = G.tod, T = G.town, P = G.P, B = G.battle;
   drawSky(c, tod, t);
   c.drawImage(BG, 0, HORIZON, W, H - HORIZON, 0, HORIZON, W, H - HORIZON);
+  if (G.railFx) drawRailFx(c, G.railFx, t);
   drawSolar(c, P.panels, P.charge, P.cap, tod, t);
   // depth-sorted entities
   const ents = [];

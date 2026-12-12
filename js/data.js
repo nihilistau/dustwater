@@ -42,6 +42,16 @@ const WEATHER = [
 ];
 const SOLAR_PER_PANEL = 4, LAST_NIGHT = 12;
 
+// Rail sabotage. Every job raises the guard: ambush chance = guardStep x jobs so far (capped).
+const RAIL = {
+  trestle: { name: 'Blow the Coyote Trestle', cost: { dynamite: 2 }, x: 1000 },
+  derail: { name: 'Derail the next train', cost: { dynamite: 1 }, x: 430 },
+  maxDelay: 3, repairCost: 25, guardStep: .15, guardMax: .6,
+  crates: 70, // what a Denver shipment adds to the town's budget if it arrives
+  freight: [['scrap', 1, 3], ['wire', 0, 2], ['gear', 0, 1]],
+  denverLoot: { scrap: 4, gear: 2, dynamite: 2 }, barrelChance: .4
+};
+
 // ---------- Lane geometry ----------
 const LANES = [{ name: 'North Ridge', y: 270, w: 18 }, { name: 'Main Road', y: 395, w: -14 }, { name: 'Dry Creek', y: 520, w: 20 }];
 const SLOT_X = [560, 690, 810, 912], SLOT_SIDE = [-1, 1, -1, 1], BARRICADE_X = 962;

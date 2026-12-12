@@ -164,6 +164,37 @@ const SFX = (() => {
     [['G4', .14], ['C5', .14], ['E5', .14], ['G5', .32], ['E5', .14], ['G5', .9]].forEach(([k, d]) => { const p = tone(s, d, lp, 'sawtooth', NOTE[k]); p.g.setValueAtTime(0, s); p.g.linearRampToValueAtTime(.5, s + .02); p.g.setValueAtTime(.5, s + d - .03); p.g.linearRampToValueAtTime(0, s + d); s += d + .03; });
   }
 
+  // ---------- the railroad ----------
+  function farBoom(t, x, vol, dur) { // an explosion out on the horizon: muffled, long, with a rolling echo
+    const o = out(x, vol, dur + 1, undefined), lp = lowpass(o, 700);
+    const n = noise(t, dur + .1, lp, 'lowpass', 1200); n.f.exponentialRampToValueAtTime(80, t + dur); env(n.g, t, 1, .01, dur);
+    const b = tone(t, dur, o, 'sine', 60); b.f.exponentialRampToValueAtTime(22, t + dur); env(b.g, t, .9, .01, dur * .8);
+    const e = noise(t + .45, .8, lp, 'lowpass', 500); env(e.g, t + .45, .35, .05, .7);
+  }
+  function trainWhistle(t, x, vol) { // a two-tone locomotive whistle, a little flat with distance
+    const o = out(x, vol, 1.5), lp = lowpass(o, 1600);
+    [349, 440, 523].forEach(f => { const p = tone(t, 1.1, lp, 'sawtooth', f); p.g.setValueAtTime(0, t); p.g.linearRampToValueAtTime(.3, t + .06); p.g.setValueAtTime(.3, t + .35); p.g.linearRampToValueAtTime(.05, t + .45); p.g.linearRampToValueAtTime(.3, t + .55); p.g.setValueAtTime(.3, t + .9); p.g.linearRampToValueAtTime(0, t + 1.05); });
+  }
+  function trestle() {
+    if (!gate('trestle', 1, true)) return; const t = now(), x = RAIL.trestle.x;
+    farBoom(t, x, .9, 1.6);
+    const o = out(x, .4, 1.2); for (let i = 0; i < 10; i++) { const s = t + .15 + Math.random() * .7, c = noise(s, .06, o, 'bandpass', 900 + Math.random() * 1600, 2); env(c.g, s, .7, .001, .05); } // timbers
+  }
+  function derail() {
+    if (!gate('derail', 1, true)) return; const t = now(), x = RAIL.derail.x;
+    trainWhistle(t, x, .2);
+    const o = out(x, .35, 2.5); // wheels screeching on bent rails
+    [1900, 2650].forEach(f => { const p = tone(t + 1.1, 1, lowpass(o, 4000), 'sawtooth', f); p.f.linearRampToValueAtTime(f * .6, t + 2); p.g.setValueAtTime(0, t + 1.1); p.g.linearRampToValueAtTime(.2, t + 1.2); p.g.linearRampToValueAtTime(0, t + 2.05); });
+    const n = noise(t + 1.1, 1, o, 'bandpass', 3200, 3); n.g.setValueAtTime(0, t + 1.1); n.g.linearRampToValueAtTime(.5, t + 1.2); n.g.linearRampToValueAtTime(0, t + 2.05);
+    farBoom(t + 1.9, x, .8, 1.3);
+    for (let i = 0; i < 4; i++) clankAt(t + 2 + i * .12 + Math.random() * .05, o, 200 + Math.random() * 300, true); // cars piling up
+  }
+  function ambushed() { // two rifle shots by the tracks, then a robot going down
+    if (!gate('ambushed', 1, true)) return;
+    const shot = () => { lastAt.gun = undefined; gun(RAIL.derail.x, 'rifle'); };
+    shot(); setTimeout(shot, 260); setTimeout(() => { lastAt.die = undefined; robotDie(RAIL.derail.x); }, 420);
+  }
+
   // ---------- ambience: wind always, crickets at night, a hawk by day, the odd coyote ----------
   function startWind() {
     const s = ac.createBufferSource(); s.buffer = noiseBuf; s.loop = true;
@@ -197,5 +228,5 @@ const SFX = (() => {
     if (ac) master.gain.setTargetAtTime(muted ? 0 : VOL, now(), .05);
     return muted;
   }
-  return { gun, cannon, boom, toss, zap, clank, robotDie, crash, hallHit, hallFall, whirr, click, build, dig, morse, whistle, howl, recall, dawn, fanfare, bugle, tick, toggle, get muted() { return muted; }, get ctx() { return ac; } };
+  return { trestle, derail, ambushed, gun, cannon, boom, toss, zap, clank, robotDie, crash, hallHit, hallFall, whirr, click, build, dig, morse, whistle, howl, recall, dawn, fanfare, bugle, tick, toggle, get muted() { return muted; }, get ctx() { return ac; } };
 })();

@@ -43,7 +43,7 @@ function startDay() {
 function nightfall() {
   const P = G.P, gain = solarGain(P); P.charge = Math.min(P.cap, P.charge + gain);
   if (Object.keys(P.wrecks).length) toast('The town hauls off the battlefield scrap you left behind.');
-  P.wrecks = {};
+  P.wrecks = {}; G.railFx = null;
   G.plan = [{}, {}, {}]; G.screen = 'plan'; G.todTarget = .78; SFX.howl(false); toast(`+${gain} charge from the sun`);
   G.msg = 'Dusk. Assign robots to the three roads. Every robot needs battery charge to wake.'; openCard('plan'); renderAll();
 }
@@ -63,7 +63,7 @@ function endNight() {
   if (B.won) { G.screen = 'end'; return victory(); }
   G.night++;
   if (!B.report.none) toast(`Night ${G.night}: ${lost} robot${lost === 1 ? '' : 's'} lost, ${back} home, ${B.report.towersLost} town post${B.report.towersLost === 1 ? '' : 's'} wrecked, Hall -${Math.round(B.report.hallDmg)}`);
-  if (G.night >= LAST_NIGHT) { G.screen = 'end'; return defeat(); }
+  if (G.night >= T.lastNight) { G.screen = 'end'; return defeat(); }
   P.weather = rollWeather(); P.day = G.night + 1;
   townDawn(T, G.night, B.report, P.weather);
   const gz = gazette(T, G.night, B.report, P);
@@ -99,6 +99,34 @@ function scout(lane) {
   const n = T.towers.filter(t => t.lane === lane).length;
   G.msg = `Your ${ROBOTS[k].name} crept down ${LANES[lane].name} and was shot to pieces, but not before it sent back a sketch: ${n} post${n === 1 ? '' : 's'}${T.bars[lane] ? ' and a barricade' : ''}.`;
   toast(`${LANES[lane].name} scouted`); renderAll();
+}
+function railOdds(T) { return Math.min(RAIL.guardMax, RAIL.guardStep * T.railJobs); }
+function sabotage(kind) {
+  const P = G.P, T = G.town, R = RAIL[kind];
+  if (P.slots < 1 || !canAfford(R.cost, P.parts) || (kind === 'trestle' && T.lastNight - LAST_NIGHT >= RAIL.maxDelay)) return;
+  P.slots--; pay(R.cost, P.parts);
+  const caught = Math.random() < railOdds(T); T.railJobs++;
+  if (caught) {
+    const k = cheapestRobot(P); if (k) P.robots[k]--;
+    T.paranoia = clamp(T.paranoia + 6, 0, 100); T.news.push('foiled'); SFX.ambushed();
+    G.msg = `Deputies were waiting by the tracks. ${k ? `Your ${ROBOTS[k].name} was shot before it could light the fuse.` : 'The charge was found and thrown in the creek.'} The dynamite is gone.`;
+    toast('Ambushed by the rail guard!');
+  } else if (kind === 'trestle') {
+    T.lastNight++; T.repairs += RAIL.repairCost; T.paranoia = clamp(T.paranoia + 10, 0, 100); T.news.push('trestle');
+    G.railFx = { x: R.x, t0: G.t }; SFX.trestle(); shake(5);
+    G.msg = `Coyote Trestle goes up in a ball of fire and splinters. The Fort Bridger line is cut: the Cavalry will be a night late (now due after Night ${T.lastNight}).`;
+    toast('Cavalry delayed by a night!');
+  } else {
+    const got = {}, denver = !!T.shipment;
+    if (denver) { Object.assign(got, RAIL.denverLoot); if (Math.random() < RAIL.barrelChance) got.barrel = 1; T.shipment = null; T.news.push('derail'); T.paranoia = clamp(T.paranoia + 15, 0, 100); }
+    else { RAIL.freight.forEach(([k, a, b]) => { const n = a + Math.floor(Math.random() * (b - a + 1)); if (n) got[k] = n; }); T.news.push('freight'); T.paranoia = clamp(T.paranoia + 8, 0, 100); }
+    Object.keys(got).forEach(k => P.parts[k] += got[k]);
+    G.railFx = { x: R.x, t0: G.t }; SFX.derail(); shake(4);
+    const s = Object.keys(got).map(k => `${got[k]} ${PARTS[k].name}`).join(', ') || 'nothing at all';
+    G.msg = denver ? `The Denver train is off the rails, and the crates meant for the town are ours: ${s}.` : `Just an ordinary freight train. The robots pick through the wreck: ${s}.`;
+    toast(denver ? 'Denver crates seized!' : 'Freight derailed: ' + s);
+  }
+  renderAll();
 }
 function tap() {
   const P = G.P, T = G.town; if (P.slots < 1 || P.parts.scrap < 1) return;
@@ -142,6 +170,11 @@ function renderCard() {
     h += `<h2>The Telegraph Line</h2><div class="sub">Splice the town's line and read the Sheriff's orders. Costs ☀ and 1 Scrap. Each splice risks discovery (now ~${T.knowsTap ? '?' : chance}%). A town that knows you're listening may send <i>false</i> orders.</div>`;
     h += `<button class="btn" data-a="tap" ${P.slots < 1 || P.parts.scrap < 1 ? 'disabled' : ''}>Splice the line ☀</button>`;
     P.telegrams.forEach(m => { h += `<div class="telegram"><b>Day ${m.day}</b>\n${m.text}${m.note ? `\n\n<i>${m.note}</i>` : ''}</div>`; });
+  } else if (k === 'rail') {
+    const odds = Math.round(railOdds(T) * 100), delayed = T.lastNight - LAST_NIGHT, k1 = RAIL.trestle, k2 = RAIL.derail;
+    h += `<h2>The Railroad</h2><div class="sub">The Fort Bridger line runs past the mine, and every train that reaches Dustwater helps the town. Each job takes ☀ and dynamite. Rail guard: ~${odds}% chance of an ambush, rising every time. An ambush costs your cheapest robot.</div>`;
+    h += `<div class="row"><div class="grow"><div class="name">${k1.name}</div><div class="desc">Cut the line and the Cavalry arrives a night later. Repairs eat into the town's budget. Delayed ${delayed}/${RAIL.maxDelay} so far; the Cavalry is due after Night ${T.lastNight}.</div>${chips(k1.cost, P.parts)}</div><button class="btn small" data-a="rail" data-k="trestle" ${P.slots < 1 || !canAfford(k1.cost, P.parts) || delayed >= RAIL.maxDelay ? 'disabled' : ''}>Blow it ☀</button></div>`;
+    h += `<div class="row"><div class="grow"><div class="name">${k2.name}</div><div class="desc">If it's carrying crates from Denver for the town, they're yours and the town never sees them. If not, it's ordinary freight and a few parts. The telegraph may tell you which.</div>${chips(k2.cost, P.parts)}</div><button class="btn small" data-a="rail" data-k="derail" ${P.slots < 1 || !canAfford(k2.cost, P.parts) ? 'disabled' : ''}>Derail it ☀</button></div>`;
   } else if (k === 'scout') {
     const r = cheapestRobot(P);
     h += `<h2>Scout a Road</h2><div class="sub">Send your cheapest robot down a road to sketch what the town built since dawn. It will not come back. Costs ☀.</div>`;
@@ -162,7 +195,7 @@ function renderCard() {
 }
 card.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b || b.disabled) return; const a = b.dataset.a, k = b.dataset.k;
-  if (a === 'close') closeCard(); else if (a === 'build') buildRobot(k); else if (a === 'power') buildPower(k); else if (a === 'scav') scavenge(k); else if (a === 'tap') tap(); else if (a === 'scout') scout(+k);
+  if (a === 'close') closeCard(); else if (a === 'build') buildRobot(k); else if (a === 'power') buildPower(k); else if (a === 'scav') scavenge(k); else if (a === 'tap') tap(); else if (a === 'scout') scout(+k); else if (a === 'rail') sabotage(k);
   else if (a === 'plus' || a === 'minus') { const l = +b.dataset.l; G.plan[l][k] = Math.max(0, (G.plan[l][k] || 0) + (a === 'plus' ? 1 : -1)); renderCard(); }
   else if (a === 'launch') launch();
 });
@@ -172,21 +205,21 @@ function renderAll() { renderHUD(); renderBar(); if (G.cardKind) renderCard(); }
 function renderHUD() {
   const P = G.P, T = G.town; if (!P) return;
   const parts = PART_ORDER.filter(k => P.parts[k] > 0 || ['scrap', 'gear', 'wire', 'glass', 'dynamite'].includes(k)).map(k => `<span class="chip" title="${PARTS[k].name}"><b style="background:${PARTS[k].col}"></b>${P.parts[k]}</span>`).join('');
-  const left = LAST_NIGHT - G.night;
+  const left = T.lastNight - G.night;
   hud.innerHTML = `<div class="pill day">${G.screen === 'night' ? 'Night ' + (G.night + 1) : 'Day ' + P.day} <span style="font-size:16px">${P.weather.icon}</span></div>
     <div class="pill" title="Battery charge">⚡<div class="meter"><i style="width:${100 * P.charge / P.cap}%"></i></div>${P.charge}/${P.cap}</div>
     <div class="pill" title="Robots in the mine">🤖 ${totalRobots(P)}</div>
     <div class="pill" title="Parts">${parts}</div>
     <div class="pill" title="Town Hall">🏛️<div class="meter hp"><i style="width:${100 * T.hallHp / T.hallMax}%"></i></div>${Math.ceil(T.hallHp)}</div>
     <div class="pill" title="How the town feels">Town: ${moodOf(T.paranoia)}</div>
-    <div class="pill" title="The cavalry arrives after Night ${LAST_NIGHT}">🐎 ${left} night${left === 1 ? '' : 's'} left</div>`;
+    <div class="pill" title="The cavalry arrives after Night ${T.lastNight}">🐎 ${left} night${left === 1 ? '' : 's'} left</div>`;
 }
 function renderBar() {
   const P = G.P; if (!P) return;
   let h = `<div class="msg">${G.msg}</div>`;
   if (G.screen === 'day') {
     h = `<div class="suns" title="Daylight left">${[0, 1, 2].map(i => `<span class="${i < P.slots ? '' : 'used'}">☀</span>`).join('')}</div>` + h;
-    h += `<button class="btn" data-a="card" data-k="workshop">🔧 Workshop</button><button class="btn" data-a="card" data-k="scavenge">⛏️ Scavenge</button><button class="btn" data-a="card" data-k="tele">📡 Telegraph</button><button class="btn" data-a="card" data-k="scout">🔭 Scout</button><button class="btn red big" data-a="nightfall">🌙 Nightfall</button>`;
+    h += `<button class="btn" data-a="card" data-k="workshop">🔧 Workshop</button><button class="btn" data-a="card" data-k="scavenge">⛏️ Scavenge</button><button class="btn" data-a="card" data-k="tele">📡 Telegraph</button><button class="btn" data-a="card" data-k="scout">🔭 Scout</button><button class="btn" data-a="card" data-k="rail">🚂 Railroad</button><button class="btn red big" data-a="nightfall">🌙 Nightfall</button>`;
   } else if (G.screen === 'night') {
     h += `<button class="btn ${G.speed > 1 ? 'on' : ''}" data-a="speed">⏩ ×${G.speed}</button><button class="btn blue" data-a="recall">↩ Recall survivors</button>`;
   } else if (G.screen === 'plan') h += `<button class="btn" data-a="card" data-k="plan">Open attack plan</button>`;
@@ -214,7 +247,8 @@ function showHowTo() {
   <li><b>The town learns.</b> It remembers which roads you used and what you sent, and builds counters at dawn. Feint, switch roads, change your mix.</li>
   <li><b>Information costs.</b> Towers built since dawn are hidden until you scout or attack. Telegrams reveal the Sheriff's plans, unless he knows you're listening.</li>
   <li><b>Salvage:</b> wrecked towers drop parts on the battlefield. A Gatling Nest gives you a Gatling Bot; a Tesla Coil gives you Sparky. Collect them the next day before the town does.</li>
-  <li><b>Win:</b> destroy the Town Hall. <b>Lose:</b> the U.S. Cavalry arrives by rail after Night ${LAST_NIGHT}.</li></ul>
+  <li><b>The railroad:</b> blow the trestle to delay the Cavalry, or derail a train. If it's carrying the town's crates from Denver, they're yours. The rail guard grows every time.</li>
+  <li><b>Win:</b> destroy the Town Hall. <b>Lose:</b> the U.S. Cavalry arrives by rail after Night ${LAST_NIGHT}, unless you delay it.</li></ul>
   <div style="text-align:center"><button class="btn" data-a="back">Back</button></div></div>`;
 }
 function showGazette(gz, dateStr, cb) {
@@ -236,10 +270,10 @@ function victory() {
 function defeat() {
   G.todTarget = 0; bar.innerHTML = ''; SFX.bugle();
   showGazette({ head: 'THE CAVALRY ARRIVES!', deck: 'Troopers drive the machines into the old mine and seal it with dynamite', body: [
-    `After ${LAST_NIGHT} nights of clanking terror, the 6:15 from Fort Bridger pulled in with forty troopers, two cannons and a great deal of confidence. By noon the mine entrance was a wall of rubble.`,
+    `After ${G.town.lastNight} nights of clanking terror, the 6:15 from Fort Bridger pulled in with forty troopers, two cannons and a great deal of confidence. By noon the mine entrance was a wall of rubble.`,
     'Mayor Pennywhistle declared victory "on behalf of civilisation, silver, and the Town Hall, which is fine, thank you." A celebration is planned at the saloon.',
     'Deep under the rubble, a faint whirring has been reported by the night watch. The Sheriff says it is "probably the wind." There is no wind in the mine.'],
-    ad: 'BLASTING CREWS WANTED for new seam. Danger pay. Do not open any doors.', mood: 'Triumphant' }, 'Morning after Night ' + LAST_NIGHT, () => showMenu());
+    ad: 'BLASTING CREWS WANTED for new seam. Danger pay. Do not open any doors.', mood: 'Triumphant' }, 'Morning after Night ' + G.town.lastNight, () => showMenu());
 }
 modal.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a;
