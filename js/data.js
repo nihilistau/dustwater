@@ -1,0 +1,62 @@
+'use strict';
+// ---------- Game data ----------
+const PARTS = {
+  scrap: { name: 'Scrap', col: '#9a9a9a' }, gear: { name: 'Gears', col: '#d4a72c' }, wire: { name: 'Copper Wire', col: '#c96a2b' },
+  glass: { name: 'Glass', col: '#8fd3e6' }, dynamite: { name: 'Dynamite', col: '#d63a2f' },
+  barrel: { name: 'Gatling Barrel', col: '#556b2f' }, coil: { name: 'Tesla Coil', col: '#4b7bd1' }
+};
+const PART_ORDER = ['scrap', 'gear', 'wire', 'glass', 'dynamite', 'barrel', 'coil'];
+
+// Robots the player assembles in the mine.
+const ROBOTS = {
+  roller: { name: 'Tumbleweed', desc: 'A ball of bailing wire with an eye. Fast, fragile, ignores towers and rushes the Town Hall.', hp: 22, speed: 80, dmg: 5, rate: .7, range: 30, charge: 2, cost: { scrap: 1, wire: 1 }, hallOnly: true, wreck: { wire: 1 } },
+  scrapper: { name: 'Scrapper', desc: 'Barrel body, one claw, zero fear. Cheap brawler.', hp: 48, speed: 46, dmg: 7, rate: .6, range: 54, charge: 3, cost: { scrap: 2 }, wreck: { scrap: 1 } },
+  driller: { name: 'Driller', desc: 'A mine cart on treads with a big drill. Tough, slow, double damage to buildings.', hp: 140, speed: 28, dmg: 15, rate: .85, range: 56, charge: 6, cost: { scrap: 3, gear: 1 }, structMult: 2, wreck: { scrap: 2 } },
+  boomer: { name: 'Boomer', desc: 'A nervous boiler stuffed with dynamite. Explodes on the first structure it reaches.', hp: 60, speed: 42, dmg: 95, splash: 80, range: 50, charge: 4, cost: { scrap: 1, dynamite: 1 }, explode: true, wreck: {} },
+  gatling: { name: 'Gatling Bot', desc: 'A salvaged Gatling gun on stilts. Shoots towers from long range.', hp: 100, speed: 30, dmg: 5, rate: .14, range: 160, charge: 8, cost: { scrap: 2, gear: 2, barrel: 1 }, ranged: true, wreck: { scrap: 1, gear: 1 } },
+  sparky: { name: 'Sparky', desc: "Built around the town's own Tesla coil. Lightning arcs between buildings.", hp: 85, speed: 34, dmg: 14, rate: 1.2, range: 135, chain: 3, charge: 9, cost: { scrap: 2, wire: 2, coil: 1 }, ranged: true, zap: true, wreck: { wire: 1 } }
+};
+const ROBOT_ORDER = ['roller', 'scrapper', 'driller', 'boomer', 'gatling', 'sparky'];
+const SPAWN_ORDER = ['driller', 'scrapper', 'boomer', 'gatling', 'sparky', 'roller'];
+
+// Town defences. minNight = first night the town can field it.
+const TOWERS = {
+  rifle: { name: "Rifleman's Post", hp: 120, range: 160, dmg: 10, rate: .9, cost: 30, minNight: 1, wreck: { scrap: 2 } },
+  dynamite: { name: 'Dynamite Shack', hp: 120, range: 175, dmg: 18, splash: 64, rate: 2.2, cost: 50, minNight: 2, arc: true, wreck: { scrap: 1, dynamite: 1 } },
+  gatling: { name: 'Gatling Nest', hp: 160, range: 125, dmg: 4, rate: .12, cost: 75, minNight: 4, wreck: { scrap: 2, gear: 1, barrel: 1 } },
+  cannon: { name: 'Cannon', hp: 190, range: 220, dmg: 48, rate: 3, cost: 90, minNight: 6, ball: true, wreck: { scrap: 3, gear: 1 } },
+  tesla: { name: 'Tesla Coil', hp: 160, range: 145, dmg: 13, chain: 3, rate: 1.6, cost: 115, minNight: 8, zap: true, wreck: { wire: 2, coil: 1 } }
+};
+const BARRICADE = { name: 'Barricade', hp: 170, cost: 22, wreck: { scrap: 2 } };
+
+const SITES = {
+  junk: { name: 'Town Junkyard', desc: 'Busted wagons, bedframes and a mountain of bottles. Quiet pickings.', loot: [['scrap', 3, 6], ['gear', 0, 1], ['glass', 1, 2]], risk: 4 },
+  rail: { name: 'Rail Yard', desc: 'Spikes, telegraph wire, gears, the odd crate of blasting powder. The town will notice.', loot: [['scrap', 1, 3], ['gear', 1, 2], ['wire', 1, 3], ['dynamite', 0, 1]], risk: 14 },
+  mine: { name: 'Deep Mine', desc: "The old works below. Dynamite caches the miners left behind, and copper.", loot: [['dynamite', 1, 2], ['scrap', 0, 2], ['wire', 1, 2]], risk: 0 },
+  field: { name: "Last Night's Battlefield", desc: 'Wreckage from both sides. Clear it before the town does.', field: true, risk: 6 }
+};
+
+const WEATHER = [
+  { name: 'Sunny', icon: '☀️', f: 1, w: 5 }, { name: 'Fair', icon: '🌤️', f: .8, w: 4 },
+  { name: 'Overcast', icon: '☁️', f: .45, w: 2 }, { name: 'Dust Storm', icon: '🌪️', f: .15, w: 1, townBonus: 35 }
+];
+const SOLAR_PER_PANEL = 4, LAST_NIGHT = 12;
+
+// ---------- Lane geometry ----------
+const LANES = [{ name: 'North Ridge', y: 270, w: 18 }, { name: 'Main Road', y: 395, w: -14 }, { name: 'Dry Creek', y: 520, w: 20 }];
+const SLOT_X = [560, 690, 810, 912], SLOT_SIDE = [-1, 1, -1, 1], BARRICADE_X = 962;
+(function buildLanes() {
+  function cr(p0, p1, p2, p3, t) { const t2 = t * t, t3 = t2 * t; return .5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3); }
+  LANES.forEach((L, i) => {
+    const y = L.y, pts = [[150, y], [380, y + L.w], [620, y - L.w], [950, y], [1060, (y + 395) / 2], [1112, 395]];
+    const P = [pts[0]].concat(pts, [pts[pts.length - 1]]), S = [];
+    for (let k = 0; k < pts.length - 1; k++) for (let j = 0; j < 24; j++) { const t = j / 24; S.push({ x: cr(P[k][0], P[k + 1][0], P[k + 2][0], P[k + 3][0], t), y: cr(P[k][1], P[k + 1][1], P[k + 2][1], P[k + 3][1], t) }); }
+    S.push({ x: pts[pts.length - 1][0], y: pts[pts.length - 1][1] });
+    let d = 0; S.forEach((p, k) => { if (k) d += Math.hypot(p.x - S[k - 1].x, p.y - S[k - 1].y); p.d = d; });
+    L.samples = S; L.len = d; L.index = i;
+    L.at = s => { s = Math.max(0, Math.min(L.len, s)); let lo = 0, hi = S.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (S[m].d < s) lo = m; else hi = m; } const a = S[lo], b = S[hi], f = (s - a.d) / ((b.d - a.d) || 1); return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f }; };
+    L.sAtX = x => { let best = S[0]; S.forEach(p => { if (Math.abs(p.x - x) < Math.abs(best.x - x)) best = p; }); return best; };
+    L.slots = SLOT_X.map((sx, k) => { const p = L.sAtX(sx); return { x: p.x, y: p.y + SLOT_SIDE[k] * 54 }; });
+    const bp = L.sAtX(BARRICADE_X); L.bar = { x: bp.x, y: bp.y, s: bp.d };
+  });
+})();

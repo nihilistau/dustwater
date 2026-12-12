@@ -1,0 +1,36 @@
+# Dustwater: Robots vs Humans
+
+A reverse tower defence prototype. The town is the defender, and it's run by the computer. You are the old machines in the mine, and you send the waves.
+
+**To play:** open `index.html` in a browser (Chrome, Edge or Firefox). There's no build step and no server. The fonts load from Google Fonts, and fall back to system fonts if you're offline.
+
+![menu](docs/menu.png)
+
+## The pitch
+It's 1879, and a silver boomtown digs a little too deep. Behind the rock is a sealed chamber of Consolidated Automata Co. robots, whose one remaining directive is *keep the mine claim clear of obstructions*. The town is the obstruction.
+
+## The loop
+- **Day.** You get 3 blocks of daylight (☀). Spend them scavenging (Junkyard, Rail Yard, Deep Mine, last night's Battlefield), splicing the telegraph, or scouting a road. Building in the Workshop is free if you have the parts. Your solar panels charge the battery at nightfall, and weather matters.
+- **Night.** Assign robots to the three roads (North Ridge, Main Road, Dry Creek) and release them. Each robot needs battery charge to wake. Recall the survivors to keep them for tomorrow.
+- **Dawn.** The town remembers which roads you used and what you sent, then builds counters: dynamite against swarms, cannons against armour, and so on. Then the Dustwater Gazette reports the night with rising paranoia.
+- **Win** by destroying the Town Hall. You **lose** if the Cavalry arrives by rail after Night 12.
+
+## Robots
+| Robot | Built from | Role |
+|---|---|---|
+| Tumbleweed | scrap + wire | fast, fragile, ignores towers and rushes the Town Hall |
+| Scrapper | scrap ×2 | cheap brawler |
+| Driller | scrap ×3 + gear | tank, double damage to towers and barricades |
+| Boomer | scrap + dynamite | explodes on the first structure it reaches |
+| Gatling Bot | needs a **salvaged Gatling barrel** | long-range tower killer |
+| Sparky | needs a **salvaged Tesla coil** | chain lightning between buildings |
+
+## Files
+- `index.html`, `style.css`: the page and the cartoon UI
+- `js/art.js`: all the procedural cartoon drawing (sky, ground, town, towers, robots, effects)
+- `js/data.js`: robots, towers, sites, weather and lane geometry
+- `js/town.js`: town AI (learning, building), telegraph intercepts, the Gazette
+- `js/battle.js`: night simulation and the battlefield renderer
+- `js/intro.js`: the 6-scene intro cutscene and the menu background
+- `js/main.js`: screens, UI, the game loop
+- `DESIGN.md`: design notes, balance numbers and next ideas

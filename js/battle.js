@@ -1,0 +1,146 @@
+'use strict';
+// ---------- Night battle simulation ----------
+function newBattle(plan, T) {
+  const B = { robots: [], queues: [[], [], []], spawnT: [0, .6, 1.2], shots: [], fx: [], texts: [], over: false, won: false, time: 0,
+    report: { laneCharge: [0, 0, 0], comp: { swarm: 0, armor: 0, boom: 0, ranged: 0 }, hallDmg: 0, seen: 0, towersLost: 0, killed: 0, sent: 0, none: false },
+    wrecks: {}, lost: {}, returned: {} };
+  let any = false;
+  for (let l = 0; l < 3; l++) SPAWN_ORDER.forEach(type => { const n = plan[l][type] || 0; for (let i = 0; i < n; i++) { B.queues[l].push(type); any = true; B.report.laneCharge[l] += ROBOTS[type].charge; B.report.sent++;
+    const k = type === 'roller' || type === 'scrapper' ? 'swarm' : type === 'driller' ? 'armor' : type === 'boomer' ? 'boom' : 'ranged'; B.report.comp[k] += type === 'driller' ? 1.5 : 1; } });
+  B.report.none = !any;
+  T.towers.forEach(t => t.seen = true); T.bars.forEach(b => b && (b.seen = true));
+  return B;
+}
+function addWreck(B, w, mult) { Object.keys(w).forEach(k => { const n = Math.round(w[k] * (mult || 1)); if (n > 0) B.wrecks[k] = (B.wrecks[k] || 0) + n; }); }
+function floatText(B, x, y, s, col, size) { B.texts.push({ x, y, s, col: col || '#fff', size: size || 18, life: 1.2 }); }
+function structures(T) { return T.towers.concat(T.bars.filter(Boolean)); }
+function damageStructure(B, T, st, dmg) {
+  if (st === 'hall') { dmg *= (B.hallArmor || .7); const d = Math.min(dmg, T.hallHp); T.hallHp -= dmg; B.report.hallDmg += d; if (T.hallHp <= 0) { T.hallHp = 0; B.over = true; B.won = true; B.fx.push({ kind: 'boom', x: HALL.x, y: HALL.y, k: 0, big: true }); } return; }
+  st.hp -= dmg; st.hit = .15;
+  if (st.hp <= 0) {
+    if (st.s !== undefined && st.lane !== undefined && T.bars[st.lane] === st) { T.bars[st.lane] = null; addWreck(B, BARRICADE.wreck); floatText(B, st.x, st.y - 30, 'Barricade down!', '#ffd23f', 20); }
+    else { T.towers = T.towers.filter(t => t !== st); addWreck(B, TOWERS[st.type].wreck); B.report.towersLost++; floatText(B, st.x, st.y - 60, TOWERS[st.type].name + ' wrecked!', '#ffd23f', 20); }
+    B.fx.push({ kind: 'boom', x: st.x, y: st.y - 20, k: 0, big: false }); shake(6);
+  }
+}
+function hurtRobot(B, r, dmg) {
+  if (r.dead) return; r.hp -= dmg; r.hit = .12;
+  if (r.hp <= 0) { r.dead = true; B.report.killed++; B.lost[r.type] = (B.lost[r.type] || 0) + 1; addWreck(B, ROBOTS[r.type].wreck); B.fx.push({ kind: 'pop', x: r.x, y: r.y - 14, k: 0 }); }
+}
+let shakeAmt = 0; function shake(n) { shakeAmt = Math.max(shakeAmt, n); }
+
+function stepFx(B, dt) {
+  B.fx.forEach(f => f.k += dt * 1.6); B.fx = B.fx.filter(f => f.k < 1);
+  B.texts.forEach(t => { t.life -= dt; t.y -= 24 * dt; }); B.texts = B.texts.filter(t => t.life > 0);
+}
+function stepBattle(B, T, dt) {
+  if (B.over) { stepFx(B, dt); return; }
+  B.time += dt;
+  // spawn
+  for (let l = 0; l < 3; l++) { B.spawnT[l] -= dt; if (B.spawnT[l] <= 0 && B.queues[l].length) { const type = B.queues[l].shift(), d = ROBOTS[type], p = LANES[l].at(0);
+    B.robots.push({ type, lane: l, s: 0, x: p.x, y: p.y, hp: d.hp, max: d.hp, cd: Math.random() * .4, hit: 0, t: Math.random() * 10, dead: false, seenBy: false }); B.spawnT[l] = .85; } }
+  const sts = structures(T);
+  // robots
+  B.robots.forEach(r => {
+    if (r.dead) return; const d = ROBOTS[r.type], L = LANES[r.lane];
+    r.hit = Math.max(0, r.hit - dt); r.cd -= dt;
+    if (!r.seenBy && r.x > 480) { r.seenBy = true; B.report.seen++; }
+    const bar = T.bars[r.lane];
+    const atHall = Math.hypot(HALL.x - r.x, HALL.y - r.y) <= d.range + HALL.r;
+    let target = null;
+    if (bar && r.s >= bar.s - 26) target = bar;
+    else if (!d.hallOnly) { let best = 1e9; sts.forEach(st => { if (st.hp <= 0) return; const dist = Math.hypot(st.x - r.x, (st.y - 12) - r.y); if (dist <= d.range + 18 && dist < best) { best = dist; target = st; } }); }
+    if (!target && atHall) target = 'hall';
+    if (target) {
+      const tx = target === 'hall' ? HALL.x : target.x, ty = target === 'hall' ? HALL.y : target.y - 16;
+      if (d.explode) {
+        B.fx.push({ kind: 'boom', x: r.x, y: r.y - 20, k: 0, big: true }); shake(10);
+        structures(T).forEach(st => { if (Math.hypot(st.x - r.x, st.y - r.y) <= d.splash) damageStructure(B, T, st, d.dmg); });
+        if (Math.hypot(HALL.x - r.x, HALL.y - r.y) <= d.splash + HALL.r) damageStructure(B, T, 'hall', d.dmg);
+        r.dead = true; B.lost[r.type] = (B.lost[r.type] || 0) + 1; return;
+      }
+      if (r.cd <= 0) {
+        r.cd = d.rate; const mult = (d.structMult || 1);
+        if (d.zap) { let cur = target, hits = [target]; for (let k = 1; k < d.chain && cur !== 'hall'; k++) { const nx = structures(T).filter(st => !hits.includes(st) && Math.hypot(st.x - cur.x, st.y - cur.y) < 110)[0]; if (!nx) break; hits.push(nx); cur = nx; }
+          let px = r.x, py = r.y - 58; hits.forEach(h => { const hx = h === 'hall' ? HALL.x : h.x, hy = h === 'hall' ? HALL.y : h.y - 30; B.shots.push({ kind: 'zap', x1: px, y1: py, x2: hx, y2: hy, life: .18 }); px = hx; py = hy; damageStructure(B, T, h, d.dmg); }); }
+        else { if (d.ranged) B.shots.push({ kind: 'tracer', x1: r.x + 40, y1: r.y - 50, x2: tx + (Math.random() - .5) * 14, y2: ty + (Math.random() - .5) * 14, life: .06, col: '#ffe08a' });
+          else { B.fx.push({ kind: 'spark', x: tx - 10 + Math.random() * 20, y: ty + Math.random() * 10, k: 0 }); }
+          damageStructure(B, T, target, d.dmg * mult); }
+      }
+    } else {
+      let ns = r.s + d.speed * dt; if (bar && ns > bar.s - 26) ns = bar.s - 26; ns = Math.min(ns, L.len);
+      r.s = ns; r.t += dt * d.speed / 40;
+    }
+    const p = L.at(r.s); r.x = p.x; r.y = p.y + (r.lane === 1 ? 0 : 0);
+  });
+  // towers fire
+  const live = B.robots.filter(r => !r.dead);
+  T.towers.forEach(tw => {
+    const d = TOWERS[tw.type]; tw.cd -= dt; tw.hit = Math.max(0, tw.hit - dt); tw.flash = Math.max(0, tw.flash - dt * 6);
+    if (tw.cd > 0) return;
+    let tgt = null, best = 1e9; live.forEach(r => { if (r.dead) return; const dist = Math.hypot(r.x - tw.x, r.y - tw.y); if (dist <= d.range && dist < best) { best = dist; tgt = r; } });
+    if (!tgt) return; tw.cd = d.rate; tw.flash = 1;
+    const mx = tw.x + 20, my = tw.y - 60; tw.muzzle = [mx, my];
+    if (d.arc) B.shots.push({ kind: 'dyn', x1: tw.x, y1: tw.y - 40, x2: tgt.x, y2: tgt.y - 8, t: 0, dur: .65, dmg: d.dmg, splash: d.splash });
+    else if (d.ball) B.shots.push({ kind: 'ball', x1: tw.x + 26, y1: tw.y - 34, tgt, t: 0, dur: .4, dmg: d.dmg });
+    else if (d.zap) { let cur = tgt, hits = [tgt]; for (let k = 1; k < d.chain; k++) { const nx = live.filter(o => !o.dead && !hits.includes(o) && Math.hypot(o.x - cur.x, o.y - cur.y) < 90)[0]; if (!nx) break; hits.push(nx); cur = nx; }
+      let px = tw.x, py = tw.y - 74; hits.forEach(h => { B.shots.push({ kind: 'zap', x1: px, y1: py, x2: h.x, y2: h.y - 14, life: .18 }); px = h.x; py = h.y - 14; hurtRobot(B, h, d.dmg); }); }
+    else { B.shots.push({ kind: 'tracer', x1: mx, y1: my, x2: tgt.x, y2: tgt.y - 14, life: .07, col: '#fff7c2' }); hurtRobot(B, tgt, d.dmg); }
+  });
+  // the sheriff on the Town Hall steps
+  B.sheriffCd = (B.sheriffCd || 0) - dt;
+  if (B.sheriffCd <= 0) { let tgt = null, best = 230; live.forEach(r => { const dd = Math.hypot(r.x - HALL.x, r.y - HALL.y); if (!r.dead && dd < best) { best = dd; tgt = r; } });
+    if (tgt) { B.sheriffCd = .8 / (T.deputies || 2); B.shots.push({ kind: 'tracer', x1: HALL.x - 70, y1: HALL.y + 20, x2: tgt.x, y2: tgt.y - 14, life: .07, col: '#fff7c2' }); hurtRobot(B, tgt, 8); } }
+  // projectiles
+  B.shots.forEach(s => {
+    if (s.kind === 'dyn') { s.t += dt; if (s.t >= s.dur && !s.done) { s.done = true; B.fx.push({ kind: 'boom', x: s.x2, y: s.y2, k: 0, big: false }); B.robots.forEach(r => { if (!r.dead && Math.hypot(r.x - s.x2, r.y - s.y2) <= s.splash) hurtRobot(B, r, s.dmg); }); s.life = 0; } }
+    else if (s.kind === 'ball') { s.t += dt; if (s.t >= s.dur && !s.done) { s.done = true; if (!s.tgt.dead) hurtRobot(B, s.tgt, s.dmg); B.fx.push({ kind: 'pop', x: s.tgt.x, y: s.tgt.y - 14, k: 0 }); s.life = 0; } }
+    else s.life -= dt;
+  });
+  B.shots = B.shots.filter(s => (s.kind === 'dyn' || s.kind === 'ball') ? !s.done : s.life > 0);
+  stepFx(B, dt);
+  B.robots = B.robots.filter(r => !r.dead || false);
+  if (!B.over && B.queues.every(q => !q.length) && B.robots.length === 0) B.over = true;
+}
+function recallAll(B) { B.robots.forEach(r => { if (!r.dead) { B.returned[r.type] = (B.returned[r.type] || 0) + 1; r.dead = true; } }); B.robots = []; B.queues.forEach((q, i) => { q.forEach(t => B.returned[t] = (B.returned[t] || 0) + 1); B.queues[i] = []; }); B.over = true; }
+
+// ---------- Draw the battlefield (also used by day view) ----------
+function drawWorld(c, G, t) {
+  const tod = G.tod, T = G.town, P = G.P, B = G.battle;
+  drawSky(c, tod, t);
+  c.drawImage(BG, 0, HORIZON, W, H - HORIZON, 0, HORIZON, W, H - HORIZON);
+  drawSolar(c, P.panels, P.charge, P.cap, tod, t);
+  // depth-sorted entities
+  const ents = [];
+  T.towers.forEach(tw => { if (tw.seen || G.screen === 'night') ents.push({ y: tw.y, f: () => drawTower(c, tw, t, tw.flash) }); });
+  T.bars.forEach(b => { if (b && (b.seen || G.screen === 'night')) ents.push({ y: b.y, f: () => drawBarricade(c, b) }); });
+  ents.push({ y: HALL.y + 52, f: () => drawHall(c, T.hallHp, T.hallMax, t, tod) });
+  if (B) B.robots.forEach(r => { if (!r.dead) ents.push({ y: r.y, f: () => { drawRobot(c, r.type, r.x, r.y, r.t, .9, r.hit); if (r.hp < r.max) { c.fillStyle = '#2b1a10'; c.fillRect(r.x - 15, r.y + 4, 30, 5); c.fillStyle = '#ffd23f'; c.fillRect(r.x - 14, r.y + 5, 28 * r.hp / r.max, 3); } } }); });
+  // idle robots peeking from the mine in the day
+  if (!B && G.screen !== 'menu') { const shown = ROBOT_ORDER.filter(k => P.robots[k] > 0).slice(0, 3); shown.forEach((k, i) => ents.push({ y: MINE_MOUTHS[i] + 30, f: () => drawRobot(c, k, 150 + Math.sin(t + i) * 6, MINE_MOUTHS[i] + 26, t * .3, .8, 0) })); }
+  // unknown slots: haze marks where the town may have built
+  ents.sort((a, b) => a.y - b.y).forEach(e => e.f());
+  if (B) {
+    B.shots.forEach(s => {
+      if (s.kind === 'tracer') line(c, s.x1, s.y1, s.x2, s.y2, 2.5, s.col);
+      else if (s.kind === 'zap') { c.strokeStyle = '#bff0ff'; c.lineWidth = 3; c.beginPath(); c.moveTo(s.x1, s.y1); for (let i = 1; i <= 6; i++) { const f = i / 6; c.lineTo(lerp(s.x1, s.x2, f) + (i < 6 ? (Math.random() - .5) * 16 : 0), lerp(s.y1, s.y2, f) + (i < 6 ? (Math.random() - .5) * 16 : 0)); } c.stroke(); }
+      else if (s.kind === 'dyn') { const f = s.t / s.dur, x = lerp(s.x1, s.x2, f), y = lerp(s.y1, s.y2, f) - Math.sin(f * Math.PI) * 80; c.save(); c.translate(x, y); c.rotate(f * 12); rr(c, -4, -9, 8, 18, 2); ink(c, '#d63a2f', 2); c.restore(); circ(c, x + 3, y - 10, 3, '#ffd23f', 1); }
+      else if (s.kind === 'ball') { const f = s.t / s.dur, x = lerp(s.x1, s.tgt.x, f), y = lerp(s.y1, s.tgt.y - 14, f) - Math.sin(f * Math.PI) * 30; circ(c, x, y, 7, '#2a2a2a', 2); }
+    });
+    B.fx.forEach(f => { if (f.kind === 'boom') boomFx(c, f.x, f.y, f.k, f.big); else if (f.kind === 'pop') { c.globalAlpha = 1 - f.k; for (let i = 0; i < 6; i++) { const a = i * 1.05; circ(c, f.x + Math.cos(a) * f.k * 30, f.y + Math.sin(a) * f.k * 20 - f.k * 10, 4, i % 2 ? '#9aa1aa' : '#d4a72c', 1.5); } c.globalAlpha = 1; } else if (f.kind === 'spark') { c.globalAlpha = 1 - f.k; txt(c, '*', f.x, f.y, 24, '#ffe08a', null, 'center', 3); c.globalAlpha = 1; } });
+  }
+  // night tint
+  if (tod > 0.02) { c.save(); c.globalCompositeOperation = 'multiply'; c.fillStyle = mix('#ffffff', '#4b4f9a', tod * .85); c.fillRect(0, HORIZON - 4, W, H); c.restore(); }
+  drawWindows(c, tod);
+  // glowing eyes & muzzle flashes after the tint so they pop
+  if (tod > .3) { c.save(); c.globalCompositeOperation = 'lighter';
+    const glow = (x, y, r, col) => { const g = c.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, col); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.fillRect(x - r, y - r, r * 2, r * 2); };
+    if (B) { B.robots.forEach(r => glow(r.x + 4, r.y - 30, 22, 'rgba(255,80,30,.55)')); B.fx.forEach(f => f.kind === 'boom' && glow(f.x, f.y, 90, 'rgba(255,170,60,' + (0.8 * (1 - f.k)) + ')')); B.shots.forEach(s => s.kind === 'zap' && glow(s.x2, s.y2, 40, 'rgba(120,220,255,.6)')); }
+    else MINE_MOUTHS.forEach((y, i) => { if (Math.sin(t * 1.3 + i * 2) > -.3) { glow(146, y + 2, 14, 'rgba(255,70,30,.8)'); glow(158, y + 2, 14, 'rgba(255,70,30,.8)'); } });
+    T.towers.forEach(tw => tw.flash > 0 && glow(tw.muzzle[0], tw.muzzle[1], 30, 'rgba(255,230,140,' + tw.flash + ')'));
+    glow(51, 348, 40, 'rgba(255,210,60,' + (.25 + .3 * (P.charge / (P.cap || 1))) + ')');
+    c.restore();
+    if (!B) MINE_MOUTHS.forEach((y, i) => { if (Math.sin(t * 1.3 + i * 2) > -.3) { circ(c, 146, y + 2, 3, '#ffb08a', 0.01); circ(c, 158, y + 2, 3, '#ffb08a', 0.01); } });
+  }
+  if (B) B.texts.forEach(tx => { c.globalAlpha = clamp(tx.life, 0, 1); txt(c, tx.s, tx.x, tx.y, tx.size, tx.col, null, 'center', 4); c.globalAlpha = 1; });
+}

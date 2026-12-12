@@ -1,0 +1,115 @@
+'use strict';
+// ---------- The town: an adaptive defender with a newspaper ----------
+function pick(a, r) { return a[Math.floor((r || Math.random)() * a.length)]; }
+function newTown() {
+  const T = { hallMax: 1800, hallHp: 1800, deputies: 3, budget: 0, towers: [], bars: [null, null, null], paranoia: 8, threat: [0, 0, 0], comp: { swarm: 0, armor: 0, boom: 0, ranged: 0 },
+    knowsTap: false, taps: 0, builds: [], belief: 1, nextId: 1, pop: 212, wiredDenver: false };
+  addTower(T, 1, 1, 'rifle', true); addTower(T, 0, 2, 'rifle', true); addTower(T, 2, 3, 'rifle', true);
+  return T;
+}
+function addTower(T, lane, slot, type, seen) {
+  const p = LANES[lane].slots[slot], d = TOWERS[type];
+  const hp = Math.round(d.hp * (T.vet || 1)); const tw = { id: T.nextId++, lane, slot, type, x: p.x, y: p.y, hp, max: hp, cd: Math.random(), seen: !!seen, hit: 0, flash: 0, muzzle: [p.x + 24, p.y - 60] };
+  T.towers = T.towers.filter(o => !(o.lane === lane && o.slot === slot)); T.towers.push(tw); return tw;
+}
+function moodOf(p) { return p < 20 ? 'Calm' : p < 40 ? 'Uneasy' : p < 60 ? 'Nervous' : p < 80 ? 'Panicked' : 'Hysterical'; }
+
+// Called at dawn after night N. `report` = what the town saw last night.
+function townDawn(T, night, report, weather) {
+  T.builds = [];
+  // 1. learn: exponential memory of where & what the machines sent
+  const tot = report.laneCharge.reduce((a, b) => a + b, 0) || 1;
+  for (let i = 0; i < 3; i++) T.threat[i] = T.threat[i] * .5 + (report.laneCharge[i] / tot) * (tot > 1 ? 1 : 0);
+  Object.keys(T.comp).forEach(k => T.comp[k] = T.comp[k] * .5 + (report.comp[k] || 0));
+  T.belief = T.threat.indexOf(Math.max(...T.threat));
+  // 2. mood
+  T.paranoia = clamp(T.paranoia + report.hallDmg / 30 + report.seen * .5 + report.towersLost * 4 - (report.seen === 0 ? 8 : 0), 0, 100);
+  // 3. money: the boomtown keeps booming
+  let budget = 70 + 26 * night + Math.floor(T.paranoia / 3) + (weather && weather.townBonus || 0) + T.budget;
+  if (T.paranoia > 60 && !T.wiredDenver) { T.wiredDenver = true; budget += 60; T.builds.push({ note: 'denver' }); }
+  T.hallHp = Math.min(T.hallMax, T.hallHp + 60); T.vet = 1 + .06 * night; T.deputies = 3 + Math.floor(night / 2);
+  T.towers.forEach(t => { t.hp = t.max; });
+  T.bars.forEach(b => { if (b) b.hp = b.max; });
+  T.pop += 6 + Math.floor(Math.random() * 10);
+  // 4. spend: pick a lane by belief, pick a counter by composition
+  const upNight = night + 1, avail = k => TOWERS[k].minNight <= upNight;
+  const counter = () => {
+    const c = T.comp, top = Object.keys(c).sort((a, b) => c[b] - c[a])[0];
+    if (c[top] < .5) return avail('gatling') && Math.random() < .5 ? 'gatling' : 'rifle';
+    if (top === 'swarm') return avail('dynamite') ? 'dynamite' : 'rifle';
+    if (top === 'armor') return avail('cannon') ? 'cannon' : avail('gatling') ? 'gatling' : 'rifle';
+    if (top === 'ranged') return avail('cannon') ? 'cannon' : avail('dynamite') ? 'dynamite' : 'rifle';
+    return avail('gatling') ? 'gatling' : 'rifle'; // boomers: kill them before they arrive
+  };
+  let guard = 0;
+  while (guard++ < 12) {
+    const w = T.threat.map(v => v + .18 + Math.random() * .25), sum = w.reduce((a, b) => a + b);
+    let r = Math.random() * sum, lane = 0; while (r > w[lane]) { r -= w[lane]; lane++; } lane = Math.min(lane, 2);
+    if (!T.bars[lane] && budget >= BARRICADE.cost && (T.threat[lane] > .3 || night >= 3) && Math.random() < .6) {
+      const L = LANES[lane]; T.bars[lane] = { x: L.bar.x, y: L.bar.y, s: L.bar.s, hp: BARRICADE.hp + night * 12, max: BARRICADE.hp + night * 12, seen: false, lane };
+      budget -= BARRICADE.cost; T.builds.push({ lane, type: 'barricade' }); continue;
+    }
+    let type = counter(); if (avail('tesla') && T.paranoia > 55 && Math.random() < .35) type = 'tesla';
+    const cost = TOWERS[type].cost;
+    if (budget < cost) { if (budget >= TOWERS.rifle.cost && Math.random() < .5) type = 'rifle'; else break; }
+    const free = [0, 1, 2, 3].filter(s => !T.towers.some(t => t.lane === lane && t.slot === s));
+    if (free.length) { const s = free[Math.floor(Math.random() * free.length)]; addTower(T, lane, s, type, false); budget -= TOWERS[type].cost; T.builds.push({ lane, type }); continue; }
+    const weak = T.towers.filter(t => t.lane === lane && TOWERS[t.type].cost < TOWERS[type].cost).sort((a, b) => TOWERS[a.type].cost - TOWERS[b.type].cost)[0];
+    if (weak && budget >= TOWERS[type].cost - TOWERS[weak.type].cost) { budget -= TOWERS[type].cost - TOWERS[weak.type].cost; addTower(T, lane, weak.slot, type, false); T.builds.push({ lane, type, upgrade: true }); continue; }
+    if (budget >= 50 && T.hallMax < 3000) { T.hallMax += 40; T.hallHp += 40; budget -= 50; T.builds.push({ note: 'hall' }); continue; }
+    break;
+  }
+  T.budget = Math.max(0, Math.min(budget, 120));
+}
+
+// ---------- Telegraph intercepts ----------
+const TYPE_TELE = { rifle: 'RIFLEMEN', dynamite: 'DYNAMITE MEN', gatling: 'GATLING GUN', cannon: 'CANNON', tesla: 'TESLA APPARATUS', barricade: 'BARRICADE' };
+const COMP_TELE = { swarm: 'SMALL QUICK ONES', armor: 'BIG DRILL CARTS', boom: 'WALKING BOMBS', ranged: 'ONES THAT SHOOT BACK' };
+function telegram(T) {
+  let lie = T.knowsTap && Math.random() < .6;
+  const lane = i => LANES[lie ? (i + 1 + (Math.random() < .5 ? 1 : 0)) % 3 : i].name.toUpperCase();
+  const lines = [];
+  const real = T.builds.filter(b => b.type);
+  if (real.length) {
+    const by = {}; real.forEach(b => { (by[b.lane] = by[b.lane] || []).push(TYPE_TELE[b.type]); });
+    Object.keys(by).forEach(l => lines.push(`NEW ${by[l].join(' AND ')} ON ${lane(+l)} STOP`));
+  } else lines.push('NO NEW WORKS TODAY STOP MEN TIRED STOP');
+  const top = Object.keys(T.comp).sort((a, b) => T.comp[b] - T.comp[a])[0];
+  lines.push(`MACHINES EXPECTED BY ${lane(T.belief)} AGAIN STOP`);
+  if (T.comp[top] > .5) lines.push(`WATCH FOR THE ${COMP_TELE[top]} STOP`);
+  if (T.builds.some(b => b.note === 'denver')) lines.push('DENVER SENDING CRATES BY RAIL STOP');
+  const from = pick(['SHERIFF COLT', 'MAYOR PENNYWHISTLE', 'DEPUTY HOLLIS']);
+  return { text: `FROM ${from} TO ALL POSTS\n` + lines.join('\n') + '\nEND', lie };
+}
+
+// ---------- The Dustwater Gazette ----------
+function gazette(T, night, report, P) {
+  const mood = moodOf(T.paranoia), L = n => LANES[n].name;
+  const heavy = report.laneCharge.indexOf(Math.max(...report.laneCharge));
+  let head, deck, body = [];
+  if (report.none) {
+    head = pick(['A QUIET NIGHT AT LAST', 'NO MACHINES SIGHTED', 'TOWN SLEEPS SOUNDLY (MOSTLY)']);
+    deck = 'Mayor credits "strong civic spirit and stronger whiskey."';
+    body.push('Not one clank was heard from the old mine last night. Sheriff Colt says the machines have "lost their nerve." His deputies are not so sure, and slept in their boots.');
+  } else if (report.hallDmg > 220) {
+    head = pick(['TOWN HALL MAULED!', 'MACHINES AT THE DOORSTEP', 'MAYOR HIDES IN BELL TOWER']);
+    deck = `Iron horde reaches the heart of Dustwater by way of ${L(heavy)}`;
+    body.push(`Citizens woke to the sound of drills on the Town Hall itself. Mayor Pennywhistle, speaking from inside a flour barrel, promised "a response of tremendous proportions."`);
+  } else if (report.killed >= report.sent && report.sent > 0) {
+    head = pick(['DEFENDERS HOLD THE LINE!', 'MACHINES ROUTED!', 'SCRAP HEAP GROWS']);
+    deck = `Not one contraption reached the Town Hall. Deputies "a little deaf, very proud."`;
+    body.push(`Sheriff Colt reports the machines came mostly by ${L(heavy)} and were "turned into horseshoes." He has asked the blacksmith to make actual horseshoes out of them.`);
+  } else {
+    head = pick(['MACHINES STRIKE AGAIN', 'ANOTHER NIGHT OF CLANKING', 'IRON MENACE GROWS BOLDER']);
+    deck = `Attack came chiefly by ${L(heavy)}; ${report.towersLost ? report.towersLost + ' defensive post(s) lost' : 'damage modest'}`;
+    body.push(`The contraptions came out of the old mine at dusk once more. Witnesses describe "a walking barrel with one red eye," "a thing like a tumbleweed, but rude," and "my late uncle's mine cart, now armed."`);
+  }
+  const fear = Object.keys(report.comp).sort((a, b) => report.comp[b] - report.comp[a])[0];
+  if (!report.none && report.comp[fear] > 0) body.push({ swarm: 'The small fast ones are the talk of the saloon. The blacksmith is said to be "working on something that goes bang in a wide way."', armor: 'Folk are rattled by the big drilling carts. Talk at the bank is of "a proper cannon, like they have in Denver."', boom: 'The walking bombs have the town spooked. Deputies are told to "shoot them early, and from far away."', ranged: 'The machines that shoot back are a new and unwelcome development, says the Sheriff, who has ordered heavier guns.' }[fear]);
+  const moodLine = { Calm: 'Business at the saloon is brisk and the mood is good.', Uneasy: 'There is a nervousness in town. Sales of padlocks are up.', Nervous: 'The church bell now rings on the hour "for reassurance." It is not reassuring.', Panicked: 'Several families have packed their wagons "just in case." The Mayor calls them "un-Dustwaterian."', Hysterical: 'The Mayor has ordered every lantern lit all night. Citizens report seeing glowing red eyes "everywhere, including in the soup."' }[mood];
+  body.push(moodLine);
+  if (T.knowsTap) body.push('The telegraph office warns that the line "makes funny noises" and that messages "may not be private." The Sheriff says he has "a plan for that."');
+  if (night >= LAST_NIGHT - 4 && night < LAST_NIGHT) body.push(`A wire from Fort Bridger: the U.S. Cavalry will arrive by rail in ${LAST_NIGHT - night} day${LAST_NIGHT - night === 1 ? '' : 's'}. "Hold on, Dustwater."`);
+  const ads = ['FOR SALE: one mine cart, gently used, possibly haunted. Inquire at the Smithy.', 'LOST: one (1) bedframe from the junkyard. If found, do not reassemble.', "DR. FENWICK'S NERVE TONIC: for jitters, clanks, and visions of red eyes. 25¢.", 'WANTED: brave men for night watch. Must own hat.', 'GIDEON & SONS SANDBAGS - now in "extra sandy."'];
+  return { head, deck, body, ad: pick(ads), mood };
+}

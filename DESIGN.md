@@ -1,0 +1,29 @@
+# Design notes: Dustwater (continuity file)
+
+The core pillars came out of the original brainstorm:
+1. **Information is expensive.** Towers the town built since dawn are hidden (shown as `?` signs) until you scout or attack. Scouting costs a robot (the cheapest one). The telegraph costs daylight and scrap, and each splice raises the chance of being caught (15% + 10% per earlier splice). Once the town knows, telegrams are false 60% of the time.
+2. **Salvage.** Wrecked towers drop parts on the battlefield, and robot wrecks drop a few too. You must spend a day block to collect them the next day, or the town hauls them off at nightfall. Gatling Nest → Gatling barrel → Gatling Bot. Tesla Coil → coil → Sparky.
+3. **Race the scaling.** The town's budget at dawn is `70 + 26·night + paranoia/3`, it carries over (capped at 120), and dust storms give it a bonus. New towers get +6% HP per night. Once all slots are full, it upgrades its cheapest towers, then reinforces the Hall (capped at 3000 HP).
+4. **The town has a voice.** The Gazette (every dawn) and telegrams (on demand) show what the town believes and fears. Paranoia rises with Hall damage, sightings, lost towers and risky scavenging. Above 60, Denver ships crates (a one-off budget bonus).
+
+## Town AI (js/town.js → townDawn)
+- `threat[lane]` = 0.5·old + this night's share of charge sent down that lane. `belief` = the argmax.
+- `comp` = 0.5·old + this night's counts (swarm / armor / boom / ranged).
+- Lane choice is weighted random on threat + noise. Counter choice: swarm→dynamite, armor→cannon, ranged→cannon, boom→gatling, and Tesla when paranoia > 55 (from Night 8).
+- Barricades go on threatened lanes (from Night 3 they go anywhere). Barricade HP is 170 + 12·night.
+- Feints work because memory decays by half each night.
+
+## Balance (headless sim in this session, 40 games per strategy)
+- "Naive" (send everything every night down the least-defended road, never hold back): 0% wins.
+- "Bank it" (hold until the battery is full, then all-in on the weakest road): ~35% wins, around Nights 5–8.
+- A human using feints, recall, salvage and scouting should do better. The town outscales you after about Night 8, which is intentional.
+- Key knobs: Hall 1800 HP and armour ×0.7 (`B.hallArmor`), deputies `3 + night/2` firing from the Hall (range 230), `SOLAR_PER_PANEL = 4`, Hall regen 60/day.
+
+## Ideas not built yet
+- Mid-wave rally flags, or splitting a wave between roads while it's live.
+- Night ambient audio, plus clanks and gunshots (WebAudio, procedural).
+- Weather forecasts (scouting the sky), and the town stealing sunlight with its own panels once it has Tesla tech.
+- Sabotaging the rail line to delay the Cavalry or a Denver shipment.
+- Robot modular assembly (chassis / legs / tool / cell) instead of fixed blueprints.
+- Persistent unlocks between runs ("the mine remembers").
+- A language-model Mayor that writes the Gazette and the telegrams from the actual game state, and can bluff.
