@@ -28,7 +28,8 @@ function clearSave() { try { localStorage.removeItem(SAVE_KEY); } catch (e) { } 
 function continueGame() {
   const s = loadSave(); if (!s) return showMenu();
   G.P = s.P; G.town = s.town; G.night = s.night; G.diff = s.diff || 'normal'; G.battle = null;
-  G.P.weather = WEATHER.find(w => w.name === G.P.weather.name) || WEATHER[0];
+  const wx = w => WEATHER.find(o => o.name === (w && w.name)) || WEATHER[0];
+  G.P.weather = wx(G.P.weather); G.P.forecast = (G.P.forecast || [rollWeather(), rollWeather()]).map(wx);
   G.tod = G.todTarget = 0; modal.classList.add('hidden'); applyDifficulty(); startDay(true);
 }
 
@@ -67,7 +68,7 @@ function applyDifficulty() { applyDifficultyLevel(G.diff || 'normal'); }
 function newGame(withIntro) {
   G.diff = chosenDiff(); applyDifficulty();
   G.P = { day: 1, slots: 3, parts: { scrap: 4, gear: 1, wire: 2, glass: 1, dynamite: 1, barrel: 0, coil: 0 }, robots: { roller: 2, scrapper: 3, driller: 0, boomer: 0, gatling: 0, sparky: 0 },
-    panels: 3, cap: 40, charge: 10, weather: WEATHER[0], wrecks: {}, telegrams: [], lastReport: null };
+    panels: 3, cap: 40, charge: 10, weather: WEATHER[0], forecast: [rollWeather(), rollWeather()], barometer: false, wrecks: {}, telegrams: [], lastReport: null };
   G.town = newTown(); G.night = 0; G.battle = null;
   if (withIntro) { G.screen = 'intro'; G.introT = 0; hideAll(); introui.classList.remove('hidden'); }
   else firstMorning();
@@ -97,7 +98,7 @@ const standing = lane => BUILDINGS.filter(b => b.lane === lane && !G.town.bldg[b
 function launch() {
   const P = G.P; let cost = 0;
   for (let l = 0; l < 3; l++) ROBOT_ORDER.forEach(k => { const n = G.plan[l][k] || 0; cost += n * ROBOTS[k].charge; P.robots[k] -= n; });
-  P.charge -= cost; closeCard(); G.battle = newBattle(G.plan, G.town, G.targets); G.screen = 'night'; G.todTarget = 1; G.speed = 1; if (!G.battle.report.none) SFX.whistle();
+  P.charge -= cost; closeCard(); G.town.sun = P.weather.f; G.battle = newBattle(G.plan, G.town, G.targets); G.screen = 'night'; G.todTarget = 1; G.speed = 1; if (!G.battle.report.none) SFX.whistle();
   G.msg = G.battle.report.none ? 'The machines stay in the mine tonight. The town watches the dark and waits.' : 'The robots roll out into the dark. Recall them before they are all scrap, if you must.';
   renderAll();
 }
@@ -111,7 +112,7 @@ function endNight() {
   G.night++;
   if (!B.report.none) toast(`Night ${G.night}: ${lost} robot${lost === 1 ? '' : 's'} lost, ${back} home, ${B.report.towersLost} town post${B.report.towersLost === 1 ? '' : 's'} wrecked, Hall -${Math.round(B.report.hallDmg)}`);
   if (G.night >= T.lastNight) { G.screen = 'end'; return defeat(); }
-  P.weather = rollWeather(); P.day = G.night + 1;
+  P.weather = (P.forecast || []).shift() || rollWeather(); P.forecast = (P.forecast || []).concat([rollWeather()]); P.day = G.night + 1;
   townDawn(T, G.night, B.report, P.weather);
   const gz = gazette(T, G.night, B.report, P);
   G.screen = 'gazette'; G.todTarget = 0.1;
@@ -134,6 +135,7 @@ function buildRobot(k) { const P = G.P, d = ROBOTS[k]; if (!canAfford(d.cost, P.
 function buildPower(kind) {
   const P = G.P;
   if (kind === 'panel') { const c = { glass: 2, wire: 1 }; if (!canAfford(c, P.parts) || P.panels >= 12) return; pay(c, P.parts); P.panels++; toast('New solar panel bolted to the hill'); }
+  else if (kind === 'barometer') { if (!canAfford(BAROMETER, P.parts) || P.barometer) return; pay(BAROMETER, P.parts); P.barometer = true; toast('A barometer ticks on the workshop wall'); }
   else { const c = { scrap: 3, wire: 2 }; if (!canAfford(c, P.parts)) return; pay(c, P.parts); P.cap += 20; toast('Battery bank expanded (+20)'); }
   SFX.build(); renderAll();
 }
@@ -205,6 +207,7 @@ function renderCard() {
       h += `<div class="row">${robotPic(r)}<div class="grow"><div class="name">${d.name} <span class="stat">(have ${P.robots[r]})</span></div><div class="desc">${d.desc}</div><div class="stat">HP ${d.hp} · Speed ${d.speed} · ⚡${d.charge} to wake${d.range > 100 ? ' · Range ' + d.range : ''}</div>${chips(d.cost, P.parts)}</div><button class="btn small" data-a="build" data-k="${r}" ${ok ? '' : 'disabled'}>Build</button></div>`; });
     h += `<h2 style="margin-top:10px">Power</h2><div class="sub">Panels: ${P.panels} (+${SOLAR_PER_PANEL} charge each on a sunny day) · Battery: ${P.charge}/${P.cap}</div>`;
     h += `<div class="row"><div class="grow"><div class="name">Solar Panel</div><div class="desc">More charge every day. Cloudy days still hurt.</div>${chips({ glass: 2, wire: 1 }, P.parts)}</div><button class="btn small" data-a="power" data-k="panel" ${canAfford({ glass: 2, wire: 1 }, P.parts) && P.panels < 12 ? '' : 'disabled'}>Build</button></div>`;
+    h += `<div class="row"><div class="grow"><div class="name">Barometer${P.barometer ? ' ✓' : ''}</div><div class="desc">Read the sky: shows the next two days' weather at the top of the screen. Plan your big night for a sunny day, and remember the town's Tesla Coils run on sunshine too.</div>${P.barometer ? '' : chips(BAROMETER, P.parts)}</div><button class="btn small" data-a="power" data-k="barometer" ${!P.barometer && canAfford(BAROMETER, P.parts) ? '' : 'disabled'}>Build</button></div>`;
     h += `<div class="row"><div class="grow"><div class="name">Battery Bank</div><div class="desc">+20 storage. Bank sunshine for a big night.</div>${chips({ scrap: 3, wire: 2 }, P.parts)}</div><button class="btn small" data-a="power" data-k="battery" ${canAfford({ scrap: 3, wire: 2 }, P.parts) ? '' : 'disabled'}>Build</button></div>`;
   } else if (k === 'scavenge') {
     h += `<h2>Scavenge</h2><div class="sub">Each trip takes one block of daylight (☀). Riskier places make the town nervous, and a nervous town spends more on guns.</div>`;
@@ -229,7 +232,7 @@ function renderCard() {
   } else if (k === 'plan') {
     let used = 0, assigned = {}; for (let l = 0; l < 3; l++) ROBOT_ORDER.forEach(r => { const n = G.plan[l][r] || 0; used += n * ROBOTS[r].charge; assigned[r] = (assigned[r] || 0) + n; });
     const have = ROBOT_ORDER.filter(r => P.robots[r] > 0);
-    h = `<h2>Tonight's Attack</h2><div class="sub">Battery: <b>${used}</b> / ${P.charge} charge · robots left in the mine: ${ROBOT_ORDER.reduce((a, r) => a + P.robots[r] - (assigned[r] || 0), 0)}. Tanks lead the way. <b>?</b> signs are posts you haven't seen since dawn.</div>`;
+    h = `<h2>Tonight's Attack</h2><div class="sub">Battery: <b>${used}</b> / ${P.charge} charge · robots left in the mine: ${ROBOT_ORDER.reduce((a, r) => a + P.robots[r] - (assigned[r] || 0), 0)}. Tanks lead the way. <b>?</b> signs are posts you haven't seen since dawn.${T.towers.some(t => t.type === 'tesla' && t.seen) ? ` Town Tesla Coils tonight: <b>${Math.round(teslaPower(Object.assign({}, T, { sun: P.weather.f })) * 100)}%</b> power (${T.mirrors.filter(k => !T.bldg[k].down).length} sun mirror${T.mirrors.length === 1 ? '' : 's'}, ${P.weather.name.toLowerCase()} day).` : ''}</div>`;
     h += `<div style="display:flex;gap:10px;margin:4px 0 8px;justify-content:center">` + (used ? `<button class="btn red" data-a="launch">Release the robots!</button>` : `<button class="btn" data-a="launch">Stay in the mine tonight</button>`) + `</div><div class="lanes">`;
     LANES.forEach((L, l) => { h += `<div class="lane"><h3>${L.name}</h3><div class="known">${knownLane(l)}</div>`;
       if (l !== 1) { const tg = G.targets[l]; // side roads: pick a building to wreck, or go on to the Hall
@@ -262,6 +265,7 @@ function renderHUD() {
   const left = T.lastNight - G.night;
   hud.innerHTML = `<div class="pill day">${G.screen === 'night' ? 'Night ' + (G.night + 1) : 'Day ' + P.day} <span style="font-size:16px">${P.weather.icon}</span></div>
     <div class="pill" title="Battery charge">⚡<div class="meter"><i style="width:${100 * P.charge / P.cap}%"></i></div>${P.charge}/${P.cap}</div>
+    ${P.barometer && P.forecast ? `<div class="pill" title="Barometer: the next two days">🌡️ ${P.forecast.map(w => w.icon).join(' ')}</div>` : ''}
     <div class="pill" title="Robots in the mine">🤖 ${totalRobots(P)}</div>
     <div class="pill" title="Parts">${parts}</div>
     <div class="pill" title="Town Hall">🏛️<div class="meter hp"><i style="width:${100 * T.hallHp / T.hallMax}%"></i></div>${Math.ceil(T.hallHp)}</div>
@@ -324,6 +328,7 @@ function showHowTo() {
   <li><b>Information costs.</b> Towers built since dawn are hidden until you scout or attack. Telegrams reveal the Sheriff's plans, unless he knows you're listening.</li>
   <li><b>Salvage:</b> wrecked towers drop parts on the battlefield. A Gatling Nest gives you a Gatling Bot; a Tesla Coil gives you Sparky. Collect them the next day before the town does.</li>
   <li><b>Buildings:</b> North Ridge and Dry Creek pass the Saloon, Bank and Store, and the Hotel, Sheriff's Office and Smithy. Send a road's robots at one of them: wrecking it shakes the Hall (-${BLDG.hallHit}) and costs the town something (fewer deputies, less money, no barricades...) until its crews rebuild it, which takes one of their two builds and a full day. Hit the same row night after night and the town posts guns among the buildings. Main Road goes straight for the Hall.</li>
+  <li><b>Weather:</b> the sun charges your battery, and later the town's Tesla Coils through mirrors on its roofs. A Barometer (Workshop) shows the next two days.</li>
   <li><b>The railroad:</b> blow the trestle to delay the Cavalry, or derail a train. If it's carrying the town's crates from Denver, they're yours. The rail guard grows every time.</li>
   <li><b>Win:</b> destroy the Town Hall. <b>Lose:</b> the U.S. Cavalry arrives by rail after Night ${LAST_NIGHT}, unless you delay it.</li></ul>
   <div style="text-align:center"><button class="btn" data-a="back">Back</button></div></div>`;

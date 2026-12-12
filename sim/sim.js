@@ -146,6 +146,7 @@ function playGame(g, opts) {
     for (let l = 0; l < 3; l++) Object.keys(plan[l]).forEach(k => { cost += plan[l][k] * ROBOTS[k].charge; P.robots[k] -= plan[l][k]; });
     P.charge -= cost; if (cost) st.launches++;
     const tg = targets(plan.lane); if (plan.squad) tg[plan.squad.lane] = plan.squad.key;
+    T.sun = P.weather.f; // the town's Tesla Coils run on the day's sunshine too
     const B = g.newBattle(plan, T, tg);
     for (let i = 0; i < 20 * 300 && !B.over; i++) g.stepBattle(B, T, .05);
     // endNight

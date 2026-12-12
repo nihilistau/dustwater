@@ -152,8 +152,14 @@ function town(c) {
   // the six buildings are drawn live by drawBuilding (they can be wrecked)
 }
 // A town building, standing or wrecked. st = the town's record for it ({ hp, max, down, repairing, hit }).
-function drawBuilding(c, b, st, t) {
+function drawBuilding(c, b, st, t, mirror) {
   if (!st || !st.down) {
+    if (mirror) { // a sun mirror on a frame behind the false front, glinting
+      const mx = b.x + b.w / 2 - 20, my = b.y - b.h - 16;
+      line(c, mx - 6, my + 16, mx - 2, my + 2, 3); line(c, mx + 10, my + 16, mx + 12, my + 2, 3);
+      c.save(); c.translate(mx + 4, my); c.rotate(-.35); rr(c, -16, -9, 32, 16, 2); ink(c, '#8fd3e6', 2.5);
+      c.globalAlpha = .5 + .5 * Math.sin(t * 2 + b.x); line(c, -10, 4, -2, -6, 2, '#ffffff'); c.globalAlpha = 1; c.restore();
+    }
     falseFront(c, b);
     if (st && st.hp < st.max) { // cracks and scorch as it takes damage
       const r = rng(b.x), f = 1 - st.hp / st.max, x0 = b.x - b.w / 2, y0 = b.y - b.h;

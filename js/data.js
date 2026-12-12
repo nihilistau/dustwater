@@ -65,6 +65,13 @@ const DIFFICULTY = {
 };
 function applyDifficultyLevel(key) { Object.assign(TUNING, TUNING_BASE, (DIFFICULTY[key] || DIFFICULTY.normal).tuning); }
 
+// The town's sun mirrors (from the night it can field Tesla Coils): each sits on a standing building's roof and powers
+// its coils. Tesla damage x (base + perMirror x mirrors) x (dim + (1 - dim) x today's sunshine). A wrecked building
+// loses its mirror.
+const MIRRORS = { max: 4, cost: 40, base: .75, perMirror: .1, dim: .6, order: ['bank', 'saloon', 'store', 'hotel', 'smithy', 'sheriff'] };
+// The player's barometer: a one-time Workshop build that shows the next two days' weather.
+const BAROMETER = { scrap: 2, glass: 1, gear: 1 };
+
 // Rally orders at night (the mine's steam whistle): cost in battery charge, and how far from the mine robots can still change road.
 const RALLY = { cost: 3, x: 480 };
 

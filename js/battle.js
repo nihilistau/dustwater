@@ -113,7 +113,8 @@ function stepBattle(B, T, dt) {
     if (d.arc) B.shots.push({ kind: 'dyn', x1: tw.x, y1: tw.y - 40, x2: tgt.x, y2: tgt.y - 8, t: 0, dur: .65, dmg: d.dmg, splash: d.splash });
     else if (d.ball) B.shots.push({ kind: 'ball', x1: tw.x + 26, y1: tw.y - 34, tgt, t: 0, dur: .4, dmg: d.dmg });
     else if (d.zap) { let cur = tgt, hits = [tgt]; for (let k = 1; k < d.chain; k++) { const nx = live.filter(o => !o.dead && !hits.includes(o) && Math.hypot(o.x - cur.x, o.y - cur.y) < 90)[0]; if (!nx) break; hits.push(nx); cur = nx; }
-      let px = tw.x, py = tw.y - 74; hits.forEach(h => { B.shots.push({ kind: 'zap', x1: px, y1: py, x2: h.x, y2: h.y - 14, life: .18 }); px = h.x; py = h.y - 14; hurtRobot(B, h, d.dmg); }); }
+      const pow = teslaPower(T);
+      let px = tw.x, py = tw.y - 74; hits.forEach(h => { B.shots.push({ kind: 'zap', x1: px, y1: py, x2: h.x, y2: h.y - 14, life: .18 }); px = h.x; py = h.y - 14; hurtRobot(B, h, d.dmg * pow); }); }
     else { B.shots.push({ kind: 'tracer', x1: mx, y1: my, x2: tgt.x, y2: tgt.y - 14, life: .07, col: '#fff7c2' }); hurtRobot(B, tgt, d.dmg); }
   });
   // the sheriff on the Town Hall steps
@@ -155,6 +156,8 @@ function drawFlag(c, f) {
   c.globalAlpha = clamp(f.t, 0, 1); line(c, f.x, f.y, f.x, f.y - 46, 3, '#2b1a10');
   poly(c, [[f.x, f.y - 46], [f.x + 28, f.y - 39], [f.x, f.y - 30]], '#d63a2f', 2.5); c.globalAlpha = 1;
 }
+// How hard the town's Tesla Coils hit tonight: its mirrors (on standing roofs) and the day's sunshine.
+function teslaPower(T) { const m = (T.mirrors || []).filter(k => !T.bldg[k].down).length; return (MIRRORS.base + MIRRORS.perMirror * m) * (MIRRORS.dim + (1 - MIRRORS.dim) * (T.sun === undefined ? 1 : T.sun)); }
 function recallAll(B) { B.robots.forEach(r => { if (!r.dead) { B.returned[r.type] = (B.returned[r.type] || 0) + 1; r.dead = true; } }); B.robots = []; B.queues.forEach((q, i) => { q.forEach(t => B.returned[t] = (B.returned[t] || 0) + 1); B.queues[i] = []; }); B.over = true; }
 
 // What's left of a wrecked post: the town can't rebuild there until its crews clear it.
@@ -190,7 +193,7 @@ function drawWorld(c, G, t) {
   T.bars.forEach(b => { if (b && (b.seen || G.screen === 'night')) ents.push({ y: b.y, f: () => drawBarricade(c, b) }); });
   (T.rubble || []).forEach(r => ents.push({ y: r.y - 1, f: () => drawRubble(c, r.x, r.y, r.lane * 4 + r.slot) }));
   ents.push({ y: HALL.y + 52, f: () => drawHall(c, T.hallHp, T.hallMax, t, tod) });
-  BUILDINGS.forEach(b => { const st = T.bldg && T.bldg[b.key]; ents.push({ y: b.y, f: () => { drawBuilding(c, b, st, t);
+  BUILDINGS.forEach(b => { const st = T.bldg && T.bldg[b.key]; ents.push({ y: b.y, f: () => { drawBuilding(c, b, st, t, T.mirrors && T.mirrors.includes(b.key));
     if (B && st && !st.down && st.hp < st.max) { c.fillStyle = '#2b1a10'; c.fillRect(b.x - 30, b.y - b.h - 22, 60, 7); c.fillStyle = '#ff9a3f'; c.fillRect(b.x - 29, b.y - b.h - 21, 58 * st.hp / st.max, 5); } } }); });
   if (B) B.robots.forEach(r => { if (!r.dead) ents.push({ y: r.y, f: () => { drawRobot(c, r.type, r.x, r.y, r.t, .9, r.hit); if (r.hp < r.max) { c.fillStyle = '#2b1a10'; c.fillRect(r.x - 15, r.y + 4, 30, 5); c.fillStyle = '#ffd23f'; c.fillRect(r.x - 14, r.y + 5, 28 * r.hp / r.max, 3); } } }); });
   // idle robots peeking from the mine in the day
