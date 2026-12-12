@@ -6,8 +6,9 @@ function newBattle(plan, T, targets) {
     report: { laneCharge: [0, 0, 0], comp: { swarm: 0, armor: 0, boom: 0, ranged: 0 }, hallDmg: 0, seen: 0, towersLost: 0, bldgLost: [], bldgHit: [0, 0, 0], killed: 0, sent: 0, none: false },
     wrecks: {}, lost: {}, returned: {} };
   let any = false;
-  for (let l = 0; l < 3; l++) SPAWN_ORDER.forEach(type => { const n = plan[l][type] || 0; for (let i = 0; i < n; i++) { B.queues[l].push(type); any = true; B.report.laneCharge[l] += ROBOTS[type].charge; B.report.sent++;
-    const k = type === 'roller' || type === 'scrapper' ? 'swarm' : type === 'driller' ? 'armor' : type === 'boomer' ? 'boom' : 'ranged'; B.report.comp[k] += type === 'driller' ? 1.5 : 1; } });
+  const order = Object.keys(ROBOTS).sort((a, b) => spawnRank(a) - spawnRank(b));
+  for (let l = 0; l < 3; l++) order.forEach(type => { const n = plan[l][type] || 0; for (let i = 0; i < n; i++) { B.queues[l].push(type); any = true; B.report.laneCharge[l] += ROBOTS[type].charge; B.report.sent++;
+    const k = robotRole(ROBOTS[type]); B.report.comp[k] += k === 'armor' ? 1.5 : 1; } });
   B.report.none = !any;
   T.towers.forEach(t => t.seen = true); T.bars.forEach(b => b && (b.seen = true));
   return B;
@@ -65,14 +66,14 @@ function stepBattle(B, T, dt) {
       return;
     }
     if (!r.seenBy && r.x > 480) { r.seenBy = true; B.report.seen++; }
-    const bar = r.off ? null : T.bars[r.lane];
+    const bar = r.off || d.climb ? null : T.bars[r.lane]; // spider legs climb straight over barricades
     const atHall = Math.hypot(HALL.x - r.x, HALL.y - r.y) <= d.range + HALL.r;
     // a robot sent at a building leaves the road at the edge of town; once the building falls it heads for the Hall
     const goal = r.goal && !T.bldg[r.goal].down ? T.bldg[r.goal] : null;
     if (r.goal && !r.off && r.s >= L.branchS) r.off = true;
     let target = null;
     if (bar && r.s >= bar.s - 26) target = bar;
-    else if (!d.hallOnly) { let best = 1e9; sts.forEach(st => { if (st.hp <= 0) return; const dist = Math.hypot(st.x - r.x, (st.y - 12) - r.y); if (dist <= d.range + 18 && dist < best) { best = dist; target = st; } }); }
+    else if (!d.hallOnly) { let best = 1e9; sts.forEach(st => { if (st.hp <= 0 || (d.climb && T.bars[st.lane] === st && st.s !== undefined)) return; const dist = Math.hypot(st.x - r.x, (st.y - 12) - r.y); if (dist <= d.range + 18 && dist < best) { best = dist; target = st; } }); }
     if (!target && goal && r.off && Math.hypot(goal.x - r.x, goal.y - r.y) <= d.range + 36) target = goal;
     if (!target && atHall && !(goal && r.off)) target = 'hall';
     if (target) {

@@ -15,7 +15,7 @@ let SOURCES = null, OVERRIDES = {};
 function setOverrides(o) { OVERRIDES = o || {}; }
 function loadGame(seed) {
   const files = SOURCES || (SOURCES = ['art.js', 'data.js', 'town.js', 'battle.js'].map(f => fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8')));
-  const exportsList = 'newTown townDawn telegram gazette newBattle stepBattle LANES TOWERS ROBOTS ROBOT_ORDER SITES WEATHER SOLAR_PER_PANEL LAST_NIGHT RAIL BARRICADE TUNING BLDG BUILDINGS GUARD DIFFICULTY applyDifficultyLevel clamp'.split(' ');
+  const exportsList = 'newTown townDawn telegram gazette newBattle stepBattle LANES TOWERS ROBOTS ROBOT_ORDER SITES WEATHER SOLAR_PER_PANEL LAST_NIGHT RAIL BARRICADE TUNING BLDG BUILDINGS GUARD DIFFICULTY applyDifficultyLevel registerDesign clamp'.split(' ');
   // Sound is a no-op here; every SFX.x() call just returns.
   const ctx = vm.createContext({ SFX: new Proxy({}, { get: () => () => { } }), console });
   vm.runInContext(`Math.random = (() => { let s = ${seed >>> 0 || 1}; return () => { s ^= s << 13; s >>>= 0; s ^= s >> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; })();`, ctx);
@@ -34,6 +34,9 @@ function playGame(g, opts) {
   const P = { day: 1, parts: { scrap: 4, gear: 1, wire: 2, glass: 1, dynamite: 1, barrel: 0, coil: 0 }, robots: { roller: 2, scrapper: 3, driller: 0, boomer: 0, gatling: 0, sparky: 0 },
     panels: 3, cap: 40, charge: 10, weather: WEATHER[0], wrecks: {} };
   const T = g.newTown(); let night = 0;
+  // opts.swap: { blueprint: modules } builds a custom design in place of that blueprint (same slot in the build order)
+  const swap = {}; Object.keys(opts.swap || {}).forEach(bp => { const k = g.registerDesign(opts.swap[bp]); P.robots[k] = P.robots[k] || 0; swap[bp] = k; });
+  const S = k => swap[k] || k;
   const st = { hallDmg: 0, lowestHall: 1, trestles: 0, derailCrates: 0, derailFreight: 0, ambushes: 0, cratesArrived: 0, taps: 0, launches: 0, bldgLost: 0 };
   const can = c => Object.keys(c).every(k => (P.parts[k] || 0) >= c[k]), pay = c => Object.keys(c).forEach(k => P.parts[k] -= c[k]);
   const cheapest = () => ['roller', 'scrapper', 'boomer', 'driller', 'gatling', 'sparky'].find(k => P.robots[k] > 0);
@@ -92,7 +95,8 @@ function playGame(g, opts) {
       // opts.adapt: build armour (Drillers, Boomers) when the town has built against swarms, swarms when it has built cannons.
       const rush = opts.mix === 'rush' && !(opts.adapt && antiSwarm());
       const order = rush ? ['gatling', 'sparky', 'driller', 'roller', 'boomer', 'scrapper'] : ['gatling', 'sparky', 'driller', 'boomer', 'scrapper'];
-      const k = order.find(r => can(ROBOTS[r].cost) && (r !== 'boomer' || (P.parts.dynamite > reserve() && (!rush || P.robots.boomer < 6)))
+      // (custom designs swapped in by opts.swap take their blueprint's place; their own cost and charge apply)
+      const k = order.map(S).find(r => can(ROBOTS[r].cost) && (r !== 'boomer' || (P.parts.dynamite > reserve() && (!rush || P.robots.boomer < 6)))
         && (r !== 'roller' || P.panels >= 8 || P.parts.wire >= 2));
       if (k) { pay(ROBOTS[k].cost); P.robots[k]++; continue; }
       break;
@@ -103,7 +107,7 @@ function playGame(g, opts) {
   // the lane with the least firepower (the bot cheats and sees every tower). With opts.adapt, towers that counter
   // the army it would send count triple: splash and Tesla against a light army, cannons against a heavy one.
   function weakestLane() {
-    const light = P.robots.roller + P.robots.scrapper > P.robots.driller * 2;
+    const n = k => P.robots[S(k)] || 0, light = n('roller') + n('scrapper') > n('driller') * 2;
     const mult = t => !opts.adapt ? 1 : (light && (t === 'dynamite' || t === 'tesla')) || (!light && t === 'cannon') ? 3 : 1;
     const score = [0, 1, 2].map(l => T.towers.filter(t => t.lane === l).reduce((a, t) => a + mult(t.type) * t.hp * TOWERS[t.type].dmg / TOWERS[t.type].rate / 100, 0) + (T.bars[l] ? T.bars[l].hp / 4 : 0));
     return score.indexOf(Math.min(...score));
@@ -140,7 +144,7 @@ function playGame(g, opts) {
         ['driller', 'boomer'].forEach(k => { while ((plan[side][k] || 0) < P.robots[k] && squad >= ROBOTS[k].charge) { plan[side][k] = (plan[side][k] || 0) + 1; squad -= ROBOTS[k].charge; charge -= ROBOTS[k].charge; } }); }
     }
     const squadOf = k => plan.squad && plan.squad.lane !== lane ? (plan[plan.squad.lane][k] || 0) : 0;
-    ['gatling', 'sparky', 'driller', 'boomer', 'scrapper', 'roller'].forEach(k => {
+    ['gatling', 'sparky', 'driller', 'boomer', 'scrapper', 'roller'].map(S).forEach(k => {
       while ((plan[lane][k] || 0) + squadOf(k) < P.robots[k] && charge >= ROBOTS[k].charge) { plan[lane][k] = (plan[lane][k] || 0) + 1; charge -= ROBOTS[k].charge; }
     });
     return plan;
@@ -192,6 +196,12 @@ const STRATEGIES = {
   'best+bldg-near': { ...BEST, bldg: 'near' },
   'best+bldg+trestle': { ...BEST, bldg: 'perk', trestle: 'prestrike' },
   'best+split': { ...BEST, split: true },
+  // modular robots: one blueprint swapped for a custom design
+  'best+climbers': { ...BEST, swap: { driller: { chassis: 'cart', legs: 'spider', tool: 'drill', cell: 'std' } } },
+  'best+bigdrill': { ...BEST, swap: { driller: { chassis: 'cart', legs: 'treads', tool: 'drill', cell: 'big' } } },
+  'best+spiderbomb': { ...BEST, swap: { boomer: { chassis: 'boiler', legs: 'spider', tool: 'bomb', cell: 'std' } } },
+  'best+cheapclaw': { ...BEST, swap: { scrapper: { chassis: 'barrel', legs: 'feet', tool: 'claw', cell: 'small' } } },
+  'best+tankclaw': { ...BEST, swap: { scrapper: { chassis: 'cart', legs: 'feet', tool: 'claw', cell: 'std' } } },
   'best+feint': { ...BEST, feint: true },
   'best+bldg-smart': { ...BEST, bldg: 'smart' },
   'smart': { ...BEST, bldg: 'smart', trestle: 'prestrike' },

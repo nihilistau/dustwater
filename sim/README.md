@@ -74,6 +74,19 @@ best+split               1%      0%     0.4
 - **The dice matter more than they look.** A change that only drew extra random numbers at dawn, without changing any rule, moved `best` from 19%/18% to 24%/21%. Differences under ~5 points between runs are noise.
 - Boomers only damage buildings when they were sent at one. An earlier version let Boomers heading for the Hall flatten buildings by accident, which raised `best` to 23-26%.
 
+## Modular robots (13 Dec 2026, 300 games each)
+`+climbers`, `+bigdrill`, `+spiderbomb`, `+cheapclaw` and `+tankclaw` swap one classic robot for a custom design (`opts.swap`).
+```
+strategy            seed 1  seed 2
+best                 20%     17%
+best+tankclaw        21%     18%
+best+spiderbomb      17%     12%
+best+cheapclaw       12%      9%
+best+bigdrill         4%      4%
+best+climbers         0%      1%
+```
+The first module numbers made the Mine Cart as cheap as a Barrel (a cart brawler won 33-36%) and nudged the classics' stats, which dropped `best` to 11%/7%. The fix: a Mine Cart costs 3 scrap and 3 charge, Treads are free, rolling halves HP, and the classics keep their exact old stats.
+
 ## Smarter bots (13 Dec 2026, 300 games each)
 ```
 strategy           seed 1  seed 2

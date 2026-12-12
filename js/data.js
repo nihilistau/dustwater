@@ -7,17 +7,82 @@ const PARTS = {
 };
 const PART_ORDER = ['scrap', 'gear', 'wire', 'glass', 'dynamite', 'barrel', 'coil'];
 
-// Robots the player assembles in the mine.
-const ROBOTS = {
-  roller: { name: 'Tumbleweed', desc: 'A ball of bailing wire with an eye. Fast, fragile, ignores towers and rushes the Town Hall.', hp: 22, speed: 80, dmg: 5, rate: .7, range: 30, charge: 2, cost: { scrap: 1, wire: 1 }, hallOnly: true, wreck: { wire: 1 } },
-  scrapper: { name: 'Scrapper', desc: 'Barrel body, one claw, zero fear. Cheap brawler.', hp: 48, speed: 46, dmg: 7, rate: .6, range: 54, charge: 3, cost: { scrap: 2 }, wreck: { scrap: 1 } },
-  driller: { name: 'Driller', desc: 'A mine cart on treads with a big drill. Tough, slow, double damage to buildings.', hp: 140, speed: 28, dmg: 15, rate: .85, range: 56, charge: 6, cost: { scrap: 3, gear: 1 }, structMult: 2, wreck: { scrap: 2 } },
-  boomer: { name: 'Boomer', desc: 'A nervous boiler stuffed with dynamite. Explodes on the first structure it reaches.', hp: 60, speed: 42, dmg: 95, splash: 80, range: 50, charge: 4, cost: { scrap: 1, dynamite: 1 }, explode: true, wreck: {} },
-  gatling: { name: 'Gatling Bot', desc: 'A salvaged Gatling gun on stilts. Shoots towers from long range.', hp: 100, speed: 30, dmg: 5, rate: .14, range: 160, charge: 8, cost: { scrap: 2, gear: 2, barrel: 1 }, ranged: true, wreck: { scrap: 1, gear: 1 } },
-  sparky: { name: 'Sparky', desc: "Built around the town's own Tesla coil. Lightning arcs between buildings.", hp: 85, speed: 34, dmg: 14, rate: 1.2, range: 135, chain: 3, charge: 9, cost: { scrap: 2, wire: 2, coil: 1 }, ranged: true, zap: true, wreck: { wire: 1 } }
+// Robots are assembled from four modules: a chassis, legs, a tool and a power cell. A robot's stats and part cost
+// are the sum of its modules (makeRobot). The six classic robots are blueprints: fixed designs from the same modules.
+// hp = chassis.hp x legs.hpMult x cell.hpMult; speed = legs.speed x chassis.speedMult; charge to wake =
+// (chassis + legs + tool charge) x cell.chargeMult; the tool gives the attack; cost and wreck are added up.
+const MODULES = {
+  chassis: {
+    ball: { name: 'Wire Ball', desc: 'A tangle of bailing wire. Tiny and fragile.', hp: 44, speedMult: 1, charge: 1, cost: { wire: 1 }, wreck: { wire: 1 } },
+    barrel: { name: 'Barrel', desc: 'An iron barrel. Cheap, middling.', hp: 48, speedMult: 1, charge: 1, cost: { scrap: 2 }, wreck: { scrap: 1 } },
+    boiler: { name: 'Boiler', desc: 'A dented boiler. Room inside for something nasty.', hp: 60, speedMult: 1, charge: 1, cost: { scrap: 1 }, wreck: {} },
+    stilts: { name: 'Stilt Frame', desc: 'A tall frame that lifts a gun over the brush.', hp: 100, speedMult: .7, charge: 3, cost: { scrap: 2 }, wreck: { scrap: 1 } },
+    cart: { name: 'Mine Cart', desc: 'Heavy iron. Slow, very tough.', hp: 112, speedMult: .7, charge: 3, cost: { scrap: 3 }, wreck: { scrap: 2 } }
+  },
+  legs: {
+    roll: { name: 'Rolling', desc: 'No legs: it rolls. Fast, half HP, ignores towers and rushes the Town Hall.', speed: 80, hpMult: .5, charge: 0, cost: { scrap: 1 }, hallOnly: true },
+    feet: { name: 'Stompers', desc: 'Two iron feet. Ordinary.', speed: 46, hpMult: 1, charge: 0, cost: {} },
+    treads: { name: 'Treads', desc: 'Slow, armoured: +25% HP.', speed: 38, hpMult: 1.25, charge: 0, cost: {} },
+    spider: { name: 'Spider Legs', desc: 'Climbs straight over barricades.', speed: 40, hpMult: 1, charge: 1, cost: { wire: 1 }, climb: true }
+  },
+  tool: {
+    spikes: { name: 'Spikes', desc: 'Pokes at whatever it bumps into.', charge: 1, cost: {}, dmg: 5, rate: .7, range: 30 },
+    claw: { name: 'Claw', desc: 'One big claw. A brawler.', charge: 2, cost: {}, dmg: 7, rate: .6, range: 54 },
+    drill: { name: 'Drill', desc: 'Double damage to buildings and posts.', charge: 3, cost: { gear: 1 }, dmg: 15, rate: .85, range: 56, structMult: 2 },
+    bomb: { name: 'Dynamite Belly', desc: 'Explodes on the first structure it reaches.', charge: 3, cost: { dynamite: 1 }, dmg: 95, splash: 80, range: 50, explode: true },
+    gatling: { name: 'Gatling Gun', desc: 'Shoots posts from long range.', charge: 5, cost: { gear: 2, barrel: 1 }, dmg: 5, rate: .14, range: 160, ranged: true, wreck: { gear: 1 } },
+    tesla: { name: 'Tesla Coil', desc: 'Lightning that arcs between buildings.', charge: 6, cost: { wire: 2, coil: 1 }, dmg: 14, rate: 1.2, range: 135, chain: 3, ranged: true, zap: true, wreck: { wire: 1 } }
+  },
+  cell: {
+    std: { name: 'Standard Cell', desc: 'Nothing special.', chargeMult: 1, hpMult: 1, dmgMult: 1, cost: {} },
+    small: { name: 'Pocket Cell', desc: 'A third less charge to wake, 15% less HP.', chargeMult: .67, hpMult: .85, dmgMult: 1, cost: {} },
+    big: { name: 'Big Cell', desc: '40% more charge to wake, 30% more damage.', chargeMult: 1.4, hpMult: 1, dmgMult: 1.3, cost: { wire: 1 } }
+  }
 };
+const MODULE_SLOTS = ['chassis', 'legs', 'tool', 'cell'];
+function addCost(a, b) { const o = Object.assign({}, a); Object.keys(b || {}).forEach(k => o[k] = (o[k] || 0) + b[k]); return o; }
+// Build a robot's stats from its modules.
+function makeRobot(m, name, desc) {
+  const ch = MODULES.chassis[m.chassis], lg = MODULES.legs[m.legs], tl = MODULES.tool[m.tool], cl = MODULES.cell[m.cell];
+  const r = { name, desc, mods: Object.assign({}, m),
+    hp: Math.round(ch.hp * lg.hpMult * cl.hpMult), speed: Math.round(lg.speed * ch.speedMult),
+    dmg: Math.round(tl.dmg * cl.dmgMult * 10) / 10, rate: tl.rate, range: tl.range,
+    charge: Math.max(1, Math.round((ch.charge + lg.charge + tl.charge) * cl.chargeMult)),
+    cost: [ch, lg, tl, cl].reduce((a, x) => addCost(a, x.cost), {}), wreck: addCost(ch.wreck, tl.wreck) };
+  ['splash', 'chain'].forEach(k => { if (tl[k]) r[k] = tl[k]; });
+  ['structMult', 'explode', 'ranged', 'zap'].forEach(k => { if (tl[k]) r[k] = tl[k]; });
+  if (lg.hallOnly) r.hallOnly = true; if (lg.climb) r.climb = true;
+  return r;
+}
+// What the town sees: swarm (light), armor (heavy), boom (explosive) or ranged.
+function robotRole(d) { return d.explode ? 'boom' : d.ranged ? 'ranged' : d.hp >= 110 ? 'armor' : 'swarm'; }
+// The classic robots, as blueprints.
+const BLUEPRINTS = {
+  roller: { name: 'Tumbleweed', desc: 'A ball of bailing wire with an eye. Fast, fragile, ignores towers and rushes the Town Hall.', mods: { chassis: 'ball', legs: 'roll', tool: 'spikes', cell: 'std' } },
+  scrapper: { name: 'Scrapper', desc: 'Barrel body, one claw, zero fear. Cheap brawler.', mods: { chassis: 'barrel', legs: 'feet', tool: 'claw', cell: 'std' } },
+  driller: { name: 'Driller', desc: 'A mine cart on treads with a big drill. Tough, slow, double damage to buildings.', mods: { chassis: 'cart', legs: 'treads', tool: 'drill', cell: 'std' } },
+  boomer: { name: 'Boomer', desc: 'A nervous boiler stuffed with dynamite. Explodes on the first structure it reaches.', mods: { chassis: 'boiler', legs: 'feet', tool: 'bomb', cell: 'std' } },
+  gatling: { name: 'Gatling Bot', desc: 'A salvaged Gatling gun on stilts. Shoots towers from long range.', mods: { chassis: 'stilts', legs: 'feet', tool: 'gatling', cell: 'std' } },
+  sparky: { name: 'Sparky', desc: "Built around the town's own Tesla coil. Lightning arcs between buildings.", mods: { chassis: 'stilts', legs: 'feet', tool: 'tesla', cell: 'std' } }
+};
+// The classics keep the exact numbers they were balanced with, where the module sums come out a little different.
+const CLASSIC = { driller: { speed: 28 }, boomer: { speed: 42 }, gatling: { speed: 30 }, sparky: { hp: 85, speed: 34, wreck: { wire: 1 } } };
+// ROBOTS holds every design in play: the blueprints, plus custom designs registered by registerDesign.
+const ROBOTS = {};
+Object.keys(BLUEPRINTS).forEach(k => ROBOTS[k] = Object.assign(makeRobot(BLUEPRINTS[k].mods, BLUEPRINTS[k].name, BLUEPRINTS[k].desc), CLASSIC[k]));
 const ROBOT_ORDER = ['roller', 'scrapper', 'driller', 'boomer', 'gatling', 'sparky'];
-const SPAWN_ORDER = ['driller', 'scrapper', 'boomer', 'gatling', 'sparky', 'roller'];
+const designKey = m => MODULE_SLOTS.map(s => m[s]).join('-');
+// Register a custom design (idempotent). A combination that matches a blueprint returns the blueprint's key.
+function registerDesign(m, name) {
+  const bp = Object.keys(BLUEPRINTS).find(k => MODULE_SLOTS.every(s => BLUEPRINTS[k].mods[s] === m[s])); if (bp) return bp;
+  const key = 'x-' + designKey(m);
+  if (!ROBOTS[key]) { ROBOTS[key] = makeRobot(m, name || autoName(m), 'Your own design.'); ROBOT_ORDER.push(key); }
+  else if (name) ROBOTS[key].name = name;
+  return key;
+}
+function autoName(m) { const tl = { spikes: 'Poker', claw: 'Clawer', drill: 'Borer', bomb: 'Bomber', gatling: 'Gunner', tesla: 'Sparker' }[m.tool], lg = { roll: 'Rolling', feet: '', treads: 'Tracked', spider: 'Spider' }[m.legs], ch = { ball: 'Wire', barrel: 'Barrel', boiler: 'Boiler', stilts: 'Stilt', cart: 'Cart' }[m.chassis]; return [lg, ch, tl].filter(Boolean).join(' ') + (m.cell === 'big' ? ' Mk II' : m.cell === 'small' ? ' Lite' : ''); }
+// Spawn order inside a road's wave: tanks first, then brawlers, bombs, guns, and the rushers last.
+function spawnRank(k) { const d = ROBOTS[k], role = robotRole(d); return d.hallOnly ? 5 : role === 'armor' ? 0 : role === 'swarm' ? 1 : role === 'boom' ? 2 : d.zap ? 4 : 3; }
 
 // Town defences. minNight = first night the town can field it.
 const TOWERS = {

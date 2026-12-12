@@ -301,6 +301,8 @@ function drawBarricade(c, b) {
 // ---------- Robots ----------
 function eye(c, x, y, r, col) { circ(c, x, y, r, '#1b1b1b', 2); circ(c, x + r * .25, y, r * .55, col || '#ff5a2a', 0.01); }
 function drawRobot(c, type, x, y, t, s, hit, eyeCol) {
+  // custom designs (or a module set from the designer) are drawn from their parts
+  if (typeof type === 'object' || (typeof BLUEPRINTS !== 'undefined' && !BLUEPRINTS[type] && ROBOTS[type] && ROBOTS[type].mods)) return drawModular(c, typeof type === 'object' ? type : ROBOTS[type].mods, x, y, t, s, hit, eyeCol);
   s = s || 1; c.save(); c.translate(x, y); c.scale(s, s);
   const bob = Math.abs(Math.sin(t * 9)) * 3, ec = eyeCol || (hit > 0 ? '#ffffff' : '#ff5a2a');
   shadow(c, 0, 2, 18, 5);
@@ -342,6 +344,39 @@ function drawRobot(c, type, x, y, t, s, hit, eyeCol) {
   c.restore();
 }
 
+// A robot drawn from its modules: legs, then the chassis on top, the tool on its right, the power cell on its back.
+const CHASSIS_ART = { ball: { w: 26, h: 26, col: '#8a5a2a' }, barrel: { w: 26, h: 32, col: '#9aa1aa' }, boiler: { w: 30, h: 38, col: '#3d3d42' }, stilts: { w: 30, h: 22, col: '#6b7b44', lift: 30 }, cart: { w: 46, h: 24, col: '#b5462f' } };
+function drawModular(c, m, x, y, t, s, hit, eyeCol) {
+  s = s || 1; c.save(); c.translate(x, y); c.scale(s, s);
+  const ec = eyeCol || (hit > 0 ? '#ffffff' : '#ff5a2a'), A = CHASSIS_ART[m.chassis] || CHASSIS_ART.barrel, rolling = m.legs === 'roll';
+  const bob = rolling ? 0 : Math.abs(Math.sin(t * 9)) * 3, legH = { roll: 0, feet: 8, treads: 12, spider: 14 }[m.legs] + (A.lift || 0);
+  shadow(c, 0, 2, Math.max(18, A.w * .6), 5);
+  // legs
+  if (m.legs === 'feet') { const top = -(A.lift || 0) - 6; line(c, -6, top - 2, -6 - Math.sin(t * 9) * 4, 0, 4); line(c, 6, top - 2, 6 + Math.sin(t * 9) * 4, 0, 4); }
+  else if (m.legs === 'treads') { rr(c, -A.w / 2 - 4, -12, A.w + 8, 12, 6); ink(c, '#3b3b3b'); for (let i = 0; i < 4; i++) circ(c, -A.w / 2 + 3 + i * (A.w + 2) / 4, -6, 3.5, '#777', 1.5); if (A.lift) { line(c, -8, -12, -8, -legH, 3.5); line(c, 8, -12, 8, -legH, 3.5); } }
+  else if (m.legs === 'spider') { for (let i = 0; i < 4; i++) { const sx = (i - 1.5) * 9, ph = Math.sin(t * 10 + i * 1.7) * 4, top = -legH + 4; line(c, sx * .5, top, sx * 1.6 + ph, top + 6 + (legH - 14) * .3, 3); line(c, sx * 1.6 + ph, top + 6 + (legH - 14) * .3, sx * 1.9 + ph * .5, 0, 3); } }
+  if (A.lift && m.legs !== 'treads' && m.legs !== 'roll') { line(c, -8, -10, -6 + Math.sin(t * 7) * 3, -legH, 3.5); line(c, 8, -10, 6 - Math.sin(t * 7) * 3, -legH, 3.5); }
+  // chassis
+  const top = -legH - A.h - bob, mid = top + A.h / 2;
+  c.save(); if (rolling) { c.translate(0, mid); c.rotate(t * 6); c.translate(0, -mid); }
+  if (m.chassis === 'ball') { c.strokeStyle = A.col; c.lineWidth = 2; for (let i = 0; i < 9; i++) { c.beginPath(); c.arc(Math.cos(i) * 3, mid + Math.sin(i * 2) * 3, 12 - (i % 3), i, i + 4); c.stroke(); } circ(c, 0, mid, 13, null, 2.5); }
+  else if (m.chassis === 'cart') { poly(c, [[-A.w / 2 - 2, top], [A.w / 2 - 2, top], [A.w / 2 - 8, top + A.h], [-A.w / 2 + 4, top + A.h]], A.col); line(c, -A.w / 2 + 2, top + 10, A.w / 2 - 6, top + 10, 2); }
+  else { rr(c, -A.w / 2, top, A.w, A.h, m.chassis === 'boiler' ? 12 : m.chassis === 'barrel' ? 9 : 5); ink(c, A.col); if (m.chassis === 'barrel') { line(c, -A.w / 2 + 1, top + 10, A.w / 2 - 1, top + 10, 2.5); line(c, -A.w / 2 + 1, top + 22, A.w / 2 - 1, top + 22, 2.5); } }
+  c.restore();
+  // power cell on its back
+  if (m.cell !== 'std') { const big = m.cell === 'big'; rr(c, -A.w / 2 - (big ? 12 : 8), mid - (big ? 10 : 6), big ? 10 : 7, big ? 20 : 12, 2); ink(c, '#ffd23f', 2); line(c, -A.w / 2 - (big ? 7 : 4.5), mid - (big ? 13 : 9), -A.w / 2 - (big ? 7 : 4.5), mid - (big ? 10 : 6), 2); }
+  // tool
+  const tx = A.w / 2 - 2, ty = mid;
+  if (m.tool === 'spikes') { for (let i = -1; i <= 1; i++) poly(c, [[tx, ty + i * 7 - 3], [tx + 9, ty + i * 7], [tx, ty + i * 7 + 3]], '#c9c9c9', 2); }
+  else if (m.tool === 'claw') { line(c, tx, ty, tx + 12, ty + 2, 4); line(c, tx + 12, ty + 2, tx + 18, ty - 4, 3); line(c, tx + 12, ty + 2, tx + 19, ty + 7, 3); }
+  else if (m.tool === 'drill') { c.save(); c.translate(tx, ty); poly(c, [[0, -9], [24, 0], [0, 9]], '#c9c9c9', 2.5); c.strokeStyle = INK; c.lineWidth = 1.5; for (let i = 0; i < 3; i++) { const k = ((t * 3 + i / 3) % 1) * 20; c.beginPath(); c.moveTo(k, -9 + k * .45); c.lineTo(k + 4, 9 - k * .45); c.stroke(); } c.restore(); }
+  else if (m.tool === 'bomb') { rr(c, -10, ty - 4, 20, 10, 2); ink(c, '#d63a2f', 2); txt(c, 'TNT', 0, ty + 1, 9, '#fff'); c.beginPath(); c.moveTo(0, top); c.quadraticCurveTo(8, top - 10, 4, top - 16); ink(c, null, 2); circ(c, 4, top - 17, 3 + Math.random() * 2, '#ffd23f', 1.5); }
+  else if (m.tool === 'gatling') { rr(c, tx, ty - 5, 28, 10, 3); ink(c, '#4a4a4a', 2.5); for (let i = 0; i < 3; i++) line(c, tx + 26, ty - 4 + i * 3, tx + 36, ty - 4 + i * 3, 2); }
+  else if (m.tool === 'tesla') { rr(c, -4, top - 18, 8, 18, 2); ink(c, '#b87333', 2); circ(c, 0, top - 22, 6, '#cfd8e3', 2); c.strokeStyle = '#9fe0ff'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(0, top - 22); c.lineTo(Math.sin(t * 50) * 12, top - 30); c.moveTo(0, top - 22); c.lineTo(Math.cos(t * 43) * 12, top - 28); c.stroke(); }
+  // eye(s)
+  if (m.chassis === 'cart') { eye(c, -8, top - 2, 5, ec); eye(c, 4, top - 2, 5, ec); } else eye(c, m.chassis === 'ball' ? 1 : 3, top + Math.min(10, A.h * .3), m.chassis === 'boiler' ? 5 : 6, ec);
+  c.restore();
+}
 function drawUnknown(c, x, y, t) {
   line(c, x, y + 4, x, y - 22, 4, '#7a4a22');
   c.save(); c.translate(x, y - 30); c.rotate(Math.sin(t * 1.5 + x) * .06); rr(c, -13, -12, 26, 24, 4); ink(c, '#e8c98f', 2.5); txt(c, '?', 0, 1, 20, INK, "'Rye', serif"); c.restore();

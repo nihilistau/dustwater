@@ -14,7 +14,15 @@ function toast(s) { const d = document.createElement('div'); d.textContent = s; 
 const chips = (cost, have) => Object.keys(cost).map(k => `<span class="chip ${have && (have[k] || 0) < cost[k] ? 'miss' : ''}"><b style="background:${PARTS[k].col}"></b>${cost[k]} ${PARTS[k].name}</span>`).join('');
 const canAfford = (cost, have) => Object.keys(cost).every(k => (have[k] || 0) >= cost[k]);
 const pay = (cost, have) => Object.keys(cost).forEach(k => have[k] -= cost[k]);
-const totalRobots = P => ROBOT_ORDER.reduce((a, k) => a + P.robots[k], 0);
+const totalRobots = P => ROBOT_ORDER.reduce((a, k) => a + (P.robots[k] || 0), 0);
+// The robots this run can build: the blueprints plus the player's own saved designs.
+const myRobots = P => ROBOT_ORDER.filter(k => BLUEPRINTS[k] || (P.designs || []).some(d => d.key === k));
+// Register the player's design and give it a robot count; returns its key.
+function adoptDesign(P, mods, name) {
+  const key = registerDesign(mods, name); P.robots[key] = P.robots[key] || 0;
+  if (!BLUEPRINTS[key]) { P.designs = P.designs || []; const d = P.designs.find(o => o.key === key); if (d) d.name = ROBOTS[key].name; else P.designs.push({ key, mods: Object.assign({}, mods), name: ROBOTS[key].name }); }
+  return key;
+}
 const solarGain = P => Math.round(P.panels * SOLAR_PER_PANEL * P.weather.f);
 function rollWeather() { const tot = WEATHER.reduce((a, w) => a + w.w, 0); let r = Math.random() * tot; for (const w of WEATHER) { if ((r -= w.w) < 0) return w; } return WEATHER[0]; }
 
@@ -28,6 +36,7 @@ function clearSave() { try { localStorage.removeItem(SAVE_KEY); } catch (e) { } 
 function continueGame() {
   const s = loadSave(); if (!s) return showMenu();
   G.P = s.P; G.town = s.town; G.night = s.night; G.diff = s.diff || 'normal'; G.battle = null;
+  (G.P.designs || []).forEach(d => { d.key = registerDesign(d.mods, d.name); G.P.robots[d.key] = G.P.robots[d.key] || 0; });
   const wx = w => WEATHER.find(o => o.name === (w && w.name)) || WEATHER[0];
   G.P.weather = wx(G.P.weather); G.P.forecast = (G.P.forecast || [rollWeather(), rollWeather()]).map(wx);
   G.tod = G.todTarget = 0; modal.classList.add('hidden'); applyDifficulty(); startDay(true);
@@ -38,7 +47,7 @@ function continueGame() {
 const TIP_KEY = 'dustwater-tips';
 const TIPS = [
   { k: 'day1', when: () => G.screen === 'day' && G.P.day === 1 && G.P.slots === 3, text: 'You have <b>3 blocks of daylight ☀</b>. Spend one on <b>⛏️ Scavenge</b> to find parts. The Deep Mine is safe; the Junkyard and Rail Yard make the town nervous.' },
-  { k: 'workshop', when: () => G.screen === 'day' && G.P.day === 1 && G.P.slots < 3, text: 'Open the <b>🔧 Workshop</b> and turn parts into robots. Building is free. <b>Solar panels</b> mean more battery charge every night.' },
+  { k: 'workshop', when: () => G.screen === 'day' && G.P.day === 1 && G.P.slots < 3, text: 'Open the <b>🔧 Workshop</b> and turn parts into robots. Building is free. Use a classic blueprint, or design your own from a chassis, legs, a tool and a power cell. <b>Solar panels</b> mean more battery charge every night.' },
   { k: 'nightfall', when: () => G.screen === 'day' && G.P.day === 1 && G.P.slots === 0, text: 'Out of daylight. Press <b>🌙 Nightfall</b> to plan tonight\'s attack.' },
   { k: 'plan', when: () => G.screen === 'plan', text: 'Put robots on a road with <b>+</b>. Each costs battery charge. North Ridge and Dry Creek can go for a <b>building</b> instead of the Hall. Then <b>Release the robots!</b> (Or stay in the mine and bank the charge.)' },
   { k: 'night', when: () => G.screen === 'night' && G.battle && !G.battle.report.none, text: `They fight their way to the Town Hall. <b>↩ Recall</b> brings the survivors home for tomorrow. <b>⏩</b> speeds things up. <b>Rally</b> them for ⚡${RALLY.cost}: click a road near the mine to switch robots that haven't reached the posts yet, or click a building or the Hall to retarget a side road.` },
@@ -86,7 +95,7 @@ function applyDifficulty() { applyDifficultyLevel(G.diff || 'normal'); }
 function newGame(withIntro) {
   G.diff = chosenDiff(); applyDifficulty();
   G.P = { day: 1, slots: 3, parts: { scrap: 4, gear: 1, wire: 2, glass: 1, dynamite: 1, barrel: 0, coil: 0 }, robots: { roller: 2, scrapper: 3, driller: 0, boomer: 0, gatling: 0, sparky: 0 },
-    panels: 3, cap: 40, charge: 10, weather: WEATHER[0], forecast: [rollWeather(), rollWeather()], barometer: false, wrecks: {}, telegrams: [], lastReport: null };
+    designs: [], panels: 3, cap: 40, charge: 10, weather: WEATHER[0], forecast: [rollWeather(), rollWeather()], barometer: false, wrecks: {}, telegrams: [], lastReport: null };
   const P = G.P; // the mine remembers
   if (owns('panel')) P.panels++; if (owns('driller')) P.robots.driller++; if (owns('battery')) { P.cap = 60; P.charge = 20; } if (owns('dynamite')) P.parts.dynamite += 3;
   G.town = newTown(); G.night = 0; G.battle = null;
@@ -117,7 +126,7 @@ function nightfall() {
 const standing = lane => BUILDINGS.filter(b => b.lane === lane && !G.town.bldg[b.key].down).map(b => b.key);
 function launch() {
   const P = G.P; let cost = 0;
-  for (let l = 0; l < 3; l++) ROBOT_ORDER.forEach(k => { const n = G.plan[l][k] || 0; cost += n * ROBOTS[k].charge; P.robots[k] -= n; });
+  for (let l = 0; l < 3; l++) ROBOT_ORDER.forEach(k => { const n = G.plan[l][k] || 0; if (!n) return; cost += n * ROBOTS[k].charge; P.robots[k] -= n; });
   P.charge -= cost; closeCard(); G.town.sun = P.weather.f; G.battle = newBattle(G.plan, G.town, G.targets); G.screen = 'night'; G.todTarget = 1; G.speed = 1; if (!G.battle.report.none) SFX.whistle();
   G.msg = G.battle.report.none ? 'The machines stay in the mine tonight. The town watches the dark and waits.' : 'The robots roll out into the dark. Recall them before they are all scrap, if you must.';
   renderAll();
@@ -151,6 +160,21 @@ function scavenge(key) {
   G.msg = `${S.name}: found ${s}.` + (S.risk >= 10 ? ' Somebody in town saw a robot by the tracks...' : ''); toast('Found ' + s);
   renderAll();
 }
+// ---------- The robot designer (in the Workshop) ----------
+G.draft = { chassis: 'barrel', legs: 'feet', tool: 'claw', cell: 'std' };
+const SLOT_NAMES = { chassis: 'Chassis', legs: 'Legs', tool: 'Tool', cell: 'Power cell' };
+function statLine(d) {
+  const atk = d.explode ? `Explodes ${d.dmg} (splash ${d.splash})` : `${d.dmg}${d.chain ? ' ×' + d.chain + ' arcs' : ''} every ${d.rate}s`;
+  return `HP ${d.hp} · Speed ${d.speed} · ⚡${d.charge} to wake · Attack ${atk}${d.range > 100 ? ' · Range ' + d.range : ''}${d.structMult ? ' · ×2 on buildings' : ''}${d.hallOnly ? ' · rushes the Hall' : ''}${d.climb ? ' · climbs barricades' : ''} · seen as <i>${robotRole(d)}</i>`;
+}
+function designerHTML(P) {
+  const m = G.draft, d = makeRobot(m, autoName(m), ''), bp = Object.keys(BLUEPRINTS).find(k => MODULE_SLOTS.every(s => BLUEPRINTS[k].mods[s] === m[s]));
+  let h = `<div class="designer"><div class="dhead"><b>Design a robot</b>${robotPic('draft', 64)}</div>`;
+  MODULE_SLOTS.forEach(slot => { h += `<div class="dslot"><span class="dl">${SLOT_NAMES[slot]}</span>` + Object.keys(MODULES[slot]).map(k => `<button class="btn small ${m[slot] === k ? 'on' : ''}" data-a="mod" data-s="${slot}" data-k="${k}" title="${MODULES[slot][k].desc}">${MODULES[slot][k].name}</button>`).join('') + `</div>`; });
+  h += `<div class="stat">${statLine(d)}</div>${chips(d.cost, P.parts)}`;
+  h += `<div class="dfoot">${bp ? `<span class="stat">That's the <b>${BLUEPRINTS[bp].name}</b> blueprint.</span>` : `<input id="dname" maxlength="18" placeholder="${autoName(m)}"><button class="btn small" data-a="savedesign">Save design</button>`}<button class="btn small" data-a="builddraft" ${canAfford(d.cost, P.parts) ? '' : 'disabled'}>Build one</button></div></div>`;
+  return h;
+}
 function buildRobot(k) { const P = G.P, d = ROBOTS[k]; if (!canAfford(d.cost, P.parts)) return; pay(d.cost, P.parts); P.robots[k]++; SFX.build(); toast(`${d.name} assembled!`); G.msg = `The workshop clanks. A new ${d.name} blinks awake.`; renderAll(); }
 function buildPower(kind) {
   const P = G.P;
@@ -159,7 +183,7 @@ function buildPower(kind) {
   else { const c = { scrap: 3, wire: 2 }; if (!canAfford(c, P.parts)) return; pay(c, P.parts); P.cap += 20; toast('Battery bank expanded (+20)'); }
   SFX.build(); renderAll();
 }
-function cheapestRobot(P) { return ['roller', 'scrapper', 'boomer', 'driller', 'gatling', 'sparky'].find(k => P.robots[k] > 0); }
+function cheapestRobot(P) { return myRobots(P).filter(k => P.robots[k] > 0).sort((a, b) => ROBOTS[a].charge - ROBOTS[b].charge || ROBOTS[a].hp - ROBOTS[b].hp)[0]; }
 function scout(lane) {
   const P = G.P, T = G.town, owl = owns('owl') && !P.owlUsed, k = owl ? 'owl' : cheapestRobot(P); if (P.slots < 1 || !k) return;
   P.slots--; if (owl) P.owlUsed = true; else P.robots[k]--; SFX.whirr(160); setTimeout(() => SFX.gun(700, 'rifle'), 900);
@@ -211,7 +235,7 @@ function tap() {
 function openCard(kind) { G.cardKind = kind; card.classList.remove('hidden'); renderCard(); }
 function closeCard() { G.cardKind = null; card.classList.add('hidden'); }
 function robotPic(k, size) { return `<canvas data-robot="${k}" width="${size || 64}" height="${size || 64}"></canvas>`; }
-function paintPics(root) { root.querySelectorAll('canvas[data-robot]').forEach(cn => { const c = cn.getContext('2d'); c.clearRect(0, 0, cn.width, cn.height); const s = cn.width / 64; drawRobot(c, cn.dataset.robot, cn.width / 2 - 4 * s, cn.height - 6 * s, 0, .95 * s, 0); }); }
+function paintPics(root) { root.querySelectorAll('canvas[data-robot]').forEach(cn => { const c = cn.getContext('2d'); c.clearRect(0, 0, cn.width, cn.height); const s = cn.width / 64; drawRobot(c, cn.dataset.robot === 'draft' ? G.draft : cn.dataset.robot, cn.width / 2 - 4 * s, cn.height - 6 * s, 0, .95 * s, 0); }); }
 function knownLane(l) {
   const T = G.town, seen = T.towers.filter(t => t.lane === l && t.seen), bar = T.bars[l] && T.bars[l].seen;
   if (!seen.length && !bar) return 'No defences seen';
@@ -223,7 +247,8 @@ function renderCard() {
   let h = `<button class="btn small close" data-a="close">✕</button>`;
   if (k === 'workshop') {
     h += `<h2>The Workshop</h2><div class="sub">Bolt scavenged parts together. Building is free; it's the parts that are scarce.</div>`;
-    ROBOT_ORDER.forEach(r => { const d = ROBOTS[r], ok = canAfford(d.cost, P.parts);
+    h += designerHTML(P);
+    myRobots(P).forEach(r => { const d = ROBOTS[r], ok = canAfford(d.cost, P.parts);
       h += `<div class="row">${robotPic(r)}<div class="grow"><div class="name">${d.name} <span class="stat">(have ${P.robots[r]})</span></div><div class="desc">${d.desc}</div><div class="stat">HP ${d.hp} · Speed ${d.speed} · ⚡${d.charge} to wake${d.range > 100 ? ' · Range ' + d.range : ''}</div>${chips(d.cost, P.parts)}</div><button class="btn small" data-a="build" data-k="${r}" ${ok ? '' : 'disabled'}>Build</button></div>`; });
     h += `<h2 style="margin-top:10px">Power</h2><div class="sub">Panels: ${P.panels} (+${SOLAR_PER_PANEL} charge each on a sunny day) · Battery: ${P.charge}/${P.cap}</div>`;
     h += `<div class="row"><div class="grow"><div class="name">Solar Panel</div><div class="desc">More charge every day. Cloudy days still hurt.</div>${chips({ glass: 2, wire: 1 }, P.parts)}</div><button class="btn small" data-a="power" data-k="panel" ${canAfford({ glass: 2, wire: 1 }, P.parts) && P.panels < 12 ? '' : 'disabled'}>Build</button></div>`;
@@ -271,7 +296,10 @@ function renderCard() {
 }
 card.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b || b.disabled) return; const a = b.dataset.a, k = b.dataset.k;
-  if (a === 'close') closeCard(); else if (a === 'build') buildRobot(k); else if (a === 'power') buildPower(k); else if (a === 'scav') scavenge(k); else if (a === 'tap') tap(); else if (a === 'scout') scout(+k); else if (a === 'rail') sabotage(k);
+  if (a === 'mod') { G.draft[b.dataset.s] = k; renderCard(); }
+  else if (a === 'savedesign' || a === 'builddraft') { const inp = $('dname'), name = inp && inp.value.trim(); const key = adoptDesign(G.P, G.draft, name || null);
+    if (a === 'builddraft') buildRobot(key); else { toast(`${ROBOTS[key].name} added to your blueprints`); SFX.build(); renderCard(); } }
+  else if (a === 'close') closeCard(); else if (a === 'build') buildRobot(k); else if (a === 'power') buildPower(k); else if (a === 'scav') scavenge(k); else if (a === 'tap') tap(); else if (a === 'scout') scout(+k); else if (a === 'rail') sabotage(k);
   else if (a === 'plus' || a === 'minus') { const l = +b.dataset.l; G.plan[l][k] = Math.max(0, (G.plan[l][k] || 0) + (a === 'plus' ? 1 : -1)); renderCard(); }
   else if (a === 'target') { G.targets[+b.dataset.l] = k === 'hall' ? null : k; renderCard(); }
   else if (a === 'launch') launch();
@@ -342,6 +370,7 @@ function showHowTo() {
   modal.innerHTML = `<div class="panel howto"><h2>How to Play</h2>
   You are the old machines in the Dustwater mine. Your directive: clear the claim of obstructions. The obstruction is a town.
   <ul><li><b>Day:</b> you have 3 blocks of daylight (☀). Spend them scavenging parts, splicing the telegraph, or scouting a road. Building robots and power in the Workshop is free, if you have the parts.</li>
+  <li><b>Robots are modular:</b> in the Workshop, pick a chassis (toughness), legs (speed; rolling rushes the Hall, spider legs climb barricades), a tool (claw, drill, dynamite, Gatling, Tesla) and a power cell (cheaper to wake, or harder hitting). The six classic robots are ready-made blueprints. Salvaged Gatling barrels and Tesla coils unlock those tools.</li>
   <li><b>Sun = power.</b> Your solar panels charge the battery at nightfall. Every robot needs charge to wake. Cloudy days and dust storms mean weak nights.</li>
   <li><b>Night:</b> assign robots to the three roads and release them. They fight their way to the Town Hall. Recall the survivors to save them for tomorrow. <b>Rally</b> (⚡${RALLY.cost} each): click a road near the mine to switch robots that haven't reached the first posts, or click a building or the Hall to retarget a side road.</li>
   <li><b>The town learns.</b> It remembers which roads you used and what you sent, and builds counters at dawn. Feint, switch roads, change your mix. Its carpenters can only put up two posts a day, and a wrecked post leaves rubble for three days, so press an advantage while it lasts.</li>
@@ -395,7 +424,7 @@ $('skip').addEventListener('click', () => { if (G.screen === 'intro') { G.screen
 addEventListener('click', e => { if (e.target.closest('.btn')) SFX.click(); }, true);
 const muteBtn = $('mute'); const showMute = () => { muteBtn.textContent = SFX.muted ? '🔇' : '🔊'; muteBtn.title = SFX.muted ? 'Sound off (M)' : 'Sound on (M)'; }; showMute();
 muteBtn.addEventListener('click', () => { SFX.toggle(); showMute(); });
-addEventListener('keydown', e => { if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey) { SFX.toggle(); showMute(); } });
+addEventListener('keydown', e => { if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey && !/INPUT|TEXTAREA/.test(e.target.tagName)) { SFX.toggle(); showMute(); } });
 addEventListener('keydown', e => { if (e.key === 'Escape') { if (G.screen === 'intro') { G.screen = 'gazette'; firstMorning(); } else if (G.cardKind && G.cardKind !== 'plan') closeCard(); } });
 
 // ---------- Loop ----------

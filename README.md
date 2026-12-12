@@ -24,6 +24,8 @@ Choose a difficulty on the menu: Greenhorn, Prospector (normal) or Desperado. Th
 - **Win** by destroying the Town Hall. You **lose** if the Cavalry arrives by rail after Night 12 (later if you've delayed it).
 
 ## Robots
+Every robot is a chassis, legs, a tool and a power cell (`MODULES` in js/data.js). Design your own in the Workshop, or build one of the six classic blueprints below. The town judges a robot by its role (light, heavy, explosive or ranged), not its name.
+
 | Robot | Built from | Role |
 |---|---|---|
 | Tumbleweed | scrap + wire | fast, fragile, ignores towers and rushes the Town Hall |
