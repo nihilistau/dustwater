@@ -4,7 +4,7 @@ function pick(a, r) { return a[Math.floor((r || Math.random)() * a.length)]; }
 function newTown() {
   const T = { hallMax: 1800, hallHp: 1800, deputies: 3, budget: 0, towers: [], bars: [null, null, null], paranoia: 8, threat: [0, 0, 0], comp: { swarm: 0, armor: 0, boom: 0, ranged: 0 },
     knowsTap: false, taps: 0, builds: [], belief: 1, nextId: 1, pop: 212,
-    denverOrders: 0, shipment: null, lastNight: LAST_NIGHT, railJobs: 0, lineCut: false, deputiesLost: 0, rubble: [], news: [], bldg: {} };
+    denverOrders: 0, shipment: null, lastNight: LAST_NIGHT, railJobs: 0, lineCut: false, deputiesLost: 0, rubble: [], news: [], bldg: {}, bldgHeat: [0, 0, 0] };
   // the six buildings: x/y is where robots stand to attack (in front of the top row, behind the bottom row)
   BUILDINGS.forEach(b => T.bldg[b.key] = { key: b.key, bldg: true, lane: b.lane, x: b.x, y: b.lane === 0 ? b.y + 12 : b.y - b.h + 18, hp: BLDG.hp, max: BLDG.hp, down: false, repairing: false, hit: 0 });
   addTower(T, 1, 1, 'rifle', true); addTower(T, 0, 2, 'rifle', true); addTower(T, 2, 3, 'rifle', true);
@@ -24,6 +24,7 @@ function townDawn(T, night, report, weather) {
   const B = T.bldg, down = k => B[k].down;
   Object.values(B).forEach(b => { if (b.down && b.repairing) { b.down = b.repairing = false; T.hallHp = Math.min(T.hallMax, T.hallHp + BLDG.hallHit); T.news.push('rebuilt:' + b.key); } b.hp = b.max; });
   (report.bldgLost || []).forEach(k => T.news.push('wrecked:' + k));
+  T.bldgHeat = T.bldgHeat.map((h, l) => h * .5 + ((report.bldgHit || [])[l] || 0));
   // 1. learn: exponential memory of where & what the machines sent
   const tot = report.laneCharge.reduce((a, b) => a + b, 0) || 1;
   for (let i = 0; i < 3; i++) T.threat[i] = T.threat[i] * .5 + (report.laneCharge[i] / tot) * (tot > 1 ? 1 : 0);
@@ -66,6 +67,14 @@ function townDawn(T, night, report, weather) {
   // rebuild one wrecked building a day, most important first: it takes a crew and the day, and stands again tomorrow
   const fix = BLDG.repairOrder.find(k => down(k) && !B[k].repairing);
   if (fix && crews > 0 && budget >= BLDG.repairCost) { B[fix].repairing = true; budget -= BLDG.repairCost; crews--; T.builds.push({ note: 'repair', key: fix }); }
+  // guard the buildings the machines keep going for: a post by the row, then a better gun in it
+  [0, 2].sort((a, b) => T.bldgHeat[b] - T.bldgHeat[a]).forEach(lane => {
+    const heat = T.bldgHeat[lane], g = T.towers.find(t => t.lane === lane && t.slot === GUARD), blocked = T.rubble.some(r => r.lane === lane && r.slot === GUARD);
+    if (crews <= 0 || blocked || heat < (g ? BLDG.upgradeHeat : BLDG.guardHeat)) return;
+    let type = counter(); if (budget < TOWERS[type].cost) type = 'rifle';
+    if (!g && heat >= BLDG.guardHeat && budget >= TOWERS[type].cost) { addTower(T, lane, GUARD, type, false); budget -= TOWERS[type].cost; crews--; T.builds.push({ lane, type, guard: true }); }
+    else if (g && g.type === 'rifle' && type !== 'rifle' && heat >= BLDG.upgradeHeat && !down('smithy') && budget >= TOWERS[type].cost - TOWERS.rifle.cost) { budget -= TOWERS[type].cost - TOWERS.rifle.cost; addTower(T, lane, GUARD, type, false); crews--; T.builds.push({ lane, type, guard: true, upgrade: true }); }
+  });
   while (guard++ < 12) {
     const w = T.threat.map(v => v + .18 + Math.random() * .25), sum = w.reduce((a, b) => a + b);
     let r = Math.random() * sum, lane = 0; while (r > w[lane]) { r -= w[lane]; lane++; } lane = Math.min(lane, 2);
@@ -79,7 +88,7 @@ function townDawn(T, night, report, weather) {
     if (budget < cost) { if (budget >= TOWERS.rifle.cost && Math.random() < .5) type = 'rifle'; else break; }
     const free = [0, 1, 2, 3].filter(s => !T.towers.some(t => t.lane === lane && t.slot === s) && !T.rubble.some(r => r.lane === lane && r.slot === s));
     if (free.length) { const s = free[Math.floor(Math.random() * free.length)]; addTower(T, lane, s, type, false); budget -= TOWERS[type].cost; T.builds.push({ lane, type }); crews--; continue; }
-    const weak = T.towers.filter(t => t.lane === lane && TOWERS[t.type].cost < TOWERS[type].cost).sort((a, b) => TOWERS[a.type].cost - TOWERS[b.type].cost)[0];
+    const weak = T.towers.filter(t => t.lane === lane && t.slot !== GUARD && TOWERS[t.type].cost < TOWERS[type].cost).sort((a, b) => TOWERS[a.type].cost - TOWERS[b.type].cost)[0];
     if (weak && !down('smithy') && budget >= TOWERS[type].cost - TOWERS[weak.type].cost) { budget -= TOWERS[type].cost - TOWERS[weak.type].cost; addTower(T, lane, weak.slot, type, false); T.builds.push({ lane, type, upgrade: true }); crews--; continue; }
     if (budget >= 50 && T.hallMax < 3000) { T.hallMax += 40; T.hallHp += 40; budget -= 50; T.builds.push({ note: 'hall' }); continue; }
     break;
@@ -94,11 +103,12 @@ function telegram(T) {
   let lie = T.knowsTap && Math.random() < .6;
   const lane = i => LANES[lie ? (i + 1 + (Math.random() < .5 ? 1 : 0)) % 3 : i].name.toUpperCase();
   const lines = [];
-  const real = T.builds.filter(b => b.type);
+  const real = T.builds.filter(b => b.type && !b.guard);
+  T.builds.filter(b => b.guard).forEach(b => lines.push(`${TYPE_TELE[b.type]} TO GUARD THE ${BUILDINGS.filter(o => o.lane === (lie ? 2 - b.lane : b.lane)).map(o => o.sign).join(' AND ')} STOP`));
   if (real.length) {
     const by = {}; real.forEach(b => { (by[b.lane] = by[b.lane] || []).push(TYPE_TELE[b.type]); });
     Object.keys(by).forEach(l => lines.push(`NEW ${by[l].join(' AND ')} ON ${lane(+l)} STOP`));
-  } else lines.push('NO NEW WORKS TODAY STOP MEN TIRED STOP');
+  } else if (!lines.length) lines.push('NO NEW WORKS TODAY STOP MEN TIRED STOP');
   const top = Object.keys(T.comp).sort((a, b) => T.comp[b] - T.comp[a])[0];
   lines.push(`MACHINES EXPECTED BY ${lane(T.belief)} AGAIN STOP`);
   if (T.comp[top] > .5) lines.push(`WATCH FOR THE ${COMP_TELE[top]} STOP`);
@@ -152,6 +162,9 @@ function gazette(T, night, report, P) {
     smithy: 'The Smithy was flattened. The blacksmith says he can mend horseshoes on a rock, "but not guns, not properly."'
   };
   T.news.forEach(n => { const [kind, key] = n.split(':'); body.splice(1, 0, kind === 'wrecked' ? BLDG_NEWS[key] : kind === 'rebuilt' ? `The ${BLDG.info[key].name} is open again after a day of hammering. The Mayor cut a ribbon.` : RAIL_NEWS[n]); }); T.news = [];
+  T.builds.filter(b => b.guard).forEach(b => { const row = BUILDINGS.filter(o => o.lane === b.lane).map(o => BLDG.info[o.key].name); body.push(b.upgrade
+    ? `The guard post by the ${row.join(', ')} has been given a ${TOWERS[b.type].name}. "Let them come back," says the Sheriff, who would prefer they did not.`
+    : `After the machines' visits to the ${row[0]}, ${row[1]} and ${row[2]}, the Sheriff has put up a ${TOWERS[b.type].name} among them. Shopkeepers are "grateful, and a little deafened."`); });
   const fixing = Object.values(T.bldg).filter(b => b.repairing).map(b => BLDG.info[b.key].name);
   if (fixing.length) body.push(`Crews are rebuilding the ${fixing.join(' and ')}, and expect to be done by morning.`);
   const due = T.lastNight;

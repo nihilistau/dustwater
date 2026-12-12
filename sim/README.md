@@ -67,6 +67,8 @@ best+split               1%      0%     0.4
 ```
 - Sending a whole wave at the most valuable building (Sheriff's Office first) is as good as or a little better than going for the Hall. Hitting just the nearest building is no better. Neither dominates.
 - Splitting off a Driller-and-Boomer squad to raid a building is terrible: the side road's posts stop it, and the main wave loses its tanks.
+- With guard posts (the town guards a row of buildings after two nights of hits): `best+bldg` 19% / 22%, `best+bldg-near` 19% / 17%, `best+bldg+trestle` 33% / 30%. A little weaker, within noise. The bot doesn't switch roads when a guard goes up; a player would.
+- **The dice matter more than they look.** A change that only drew extra random numbers at dawn, without changing any rule, moved `best` from 19%/18% to 24%/21%. Differences under ~5 points between runs are noise.
 - Boomers only damage buildings when they were sent at one. An earlier version let Boomers heading for the Hall flatten buildings by accident, which raised `best` to 23-26%.
 
 ## The first-wave fix (12 Dec 2026)

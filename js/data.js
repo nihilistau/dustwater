@@ -73,6 +73,9 @@ const RAIL = {
 // dawn after, and the Hall gets its hallHit back.
 const BLDG = {
   hp: 320, hallHit: 120, repairCost: 40,
+  // the town's memory of attacks on each side road's buildings: heat = 0.5 x old + this night's damage (1 = a building's worth).
+  // At guardHeat (two nights of hits) it builds a guard post by the buildings; at upgradeHeat (about three) it upgrades a rifle guard post.
+  guardHeat: 1.3, upgradeHeat: 1.7,
   repairOrder: ['sheriff', 'hotel', 'bank', 'smithy', 'store', 'saloon'],
   info: {
     saloon: { name: 'Saloon', perk: 'The town frets less: its fear rises half as fast.', lost: 'Fear rises half as fast' },
@@ -86,7 +89,8 @@ const BLDG = {
 
 // ---------- Lane geometry ----------
 const LANES = [{ name: 'North Ridge', y: 270, w: 18 }, { name: 'Main Road', y: 395, w: -14 }, { name: 'Dry Creek', y: 520, w: 20 }];
-const SLOT_X = [560, 690, 810, 912], SLOT_SIDE = [-1, 1, -1, 1], BARRICADE_X = 962;
+const SLOT_X = [560, 690, 810, 912], SLOT_SIDE = [-1, 1, -1, 1], BARRICADE_X = 962, GUARD = 4;
+const GUARD_SLOT = { 0: { x: 1084, y: 306 }, 2: { x: 1094, y: 512 } };
 (function buildLanes() {
   function cr(p0, p1, p2, p3, t) { const t2 = t * t, t3 = t2 * t; return .5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3); }
   LANES.forEach((L, i) => {
@@ -101,5 +105,7 @@ const SLOT_X = [560, 690, 810, 912], SLOT_SIDE = [-1, 1, -1, 1], BARRICADE_X = 9
     L.slots = SLOT_X.map((sx, k) => { const p = L.sAtX(sx); return { x: p.x, y: p.y + SLOT_SIDE[k] * 54 }; });
     const bp = L.sAtX(BARRICADE_X); L.bar = { x: bp.x, y: bp.y, s: bp.d };
     L.branchS = L.sAtX(1010).d; // where robots sent at a building leave the road
+    // side roads get a fifth slot by the building row: a guard post the town only builds once you keep hitting buildings there
+    if (i !== 1) L.slots.push({ x: GUARD_SLOT[i].x, y: GUARD_SLOT[i].y, guard: true });
   });
 })();

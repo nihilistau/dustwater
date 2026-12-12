@@ -27,6 +27,7 @@ The core pillars came out of the original brainstorm:
 - A collapse takes `BLDG.hallHit` (120) straight off the Hall (no armour) and can win the game.
 - While down, a perk is off at each dawn: Saloon, fear rises half as fast; Bank, -25% budget; Store, no barricades; Hotel, one fewer crew; Sheriff, one fewer deputy; Smithy, no upgrades.
 - Repair: at dawn the town starts rebuilding one building (priority Sheriff, Hotel, Bank, Smithy, Store, Saloon) for one crew and 40 budget. It stands again the next dawn, and the Hall gets its 120 back. So a wrecked building costs the town at least one night of its perk and one tower build.
+- Guard posts: each side road has a fifth tower slot by its building row (`GUARD`, `GUARD_SLOT`). The town keeps `T.bldgHeat[lane]` = 0.5·old + last night's building damage on that road (1 = one building's worth). At 1.3 (two nights of hits) it builds a post there with a crew, choosing its usual counter; at 1.7 (three) it upgrades a rifle there. It's reported by telegram ("RIFLEMEN TO GUARD THE SALOON AND BANK AND STORE") and in the Gazette. The "?" marker on a guard spot only shows once you've hit that row. Its ordinary tower building never uses the guard slot.
 - Simulated: a whole wave sent at a building does about as well as one sent at the Hall. A small squad split off to raid a building does very badly: the side road's posts stop it, and the main wave misses its tanks. Hitting buildings is an option, not the new best play.
 
 ## Rail sabotage (RAIL in js/data.js, sabotage() in js/main.js)

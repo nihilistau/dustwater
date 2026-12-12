@@ -256,7 +256,7 @@ function showHowTo() {
   <li><b>The town learns.</b> It remembers which roads you used and what you sent, and builds counters at dawn. Feint, switch roads, change your mix. Its carpenters can only put up two posts a day, and a wrecked post leaves rubble for three days, so press an advantage while it lasts.</li>
   <li><b>Information costs.</b> Towers built since dawn are hidden until you scout or attack. Telegrams reveal the Sheriff's plans, unless he knows you're listening.</li>
   <li><b>Salvage:</b> wrecked towers drop parts on the battlefield. A Gatling Nest gives you a Gatling Bot; a Tesla Coil gives you Sparky. Collect them the next day before the town does.</li>
-  <li><b>Buildings:</b> North Ridge and Dry Creek pass the Saloon, Bank and Store, and the Hotel, Sheriff's Office and Smithy. Send a road's robots at one of them: wrecking it shakes the Hall (-${BLDG.hallHit}) and costs the town something (fewer deputies, less money, no barricades...) until its crews rebuild it, which takes one of their two builds and a full day. Main Road goes straight for the Hall.</li>
+  <li><b>Buildings:</b> North Ridge and Dry Creek pass the Saloon, Bank and Store, and the Hotel, Sheriff's Office and Smithy. Send a road's robots at one of them: wrecking it shakes the Hall (-${BLDG.hallHit}) and costs the town something (fewer deputies, less money, no barricades...) until its crews rebuild it, which takes one of their two builds and a full day. Hit the same row night after night and the town posts guns among the buildings. Main Road goes straight for the Hall.</li>
   <li><b>The railroad:</b> blow the trestle to delay the Cavalry, or derail a train. If it's carrying the town's crates from Denver, they're yours. The rail guard grows every time.</li>
   <li><b>Win:</b> destroy the Town Hall. <b>Lose:</b> the U.S. Cavalry arrives by rail after Night ${LAST_NIGHT}, unless you delay it.</li></ul>
   <div style="text-align:center"><button class="btn" data-a="back">Back</button></div></div>`;
@@ -317,9 +317,9 @@ function frame(now) {
     if (G.screen === 'night' && G.battle) { for (let i = 0; i < G.speed; i++) stepBattle(G.battle, G.town, dt); if (now - lastHud > 250) { renderHUD(); lastHud = now; } if (G.battle.over && !G.ending) { G.ending = true; setTimeout(() => { G.ending = false; endNight(); }, G.battle.won ? 2200 : 900); } }
     drawWorld(ctx, G, G.t);
     if (G.screen === 'plan' || G.screen === 'day') {
-      // ghost markers on lane slots the player hasn't seen
+      // ghost markers on lane slots the player hasn't seen (guard spots only once you've hit that row of buildings)
       ctx.save(); ctx.globalAlpha = .8;
-      LANES.forEach((L, l) => L.slots.forEach((s, k) => { const tw = G.town.towers.find(t => t.lane === l && t.slot === k); if ((tw && tw.seen) || G.town.rubble.some(r => r.lane === l && r.slot === k)) return; drawUnknown(ctx, s.x, s.y, G.t); }));
+      LANES.forEach((L, l) => L.slots.forEach((s, k) => { const tw = G.town.towers.find(t => t.lane === l && t.slot === k); if ((tw && tw.seen) || G.town.rubble.some(r => r.lane === l && r.slot === k) || (s.guard && !tw && G.town.bldgHeat[l] < .3)) return; drawUnknown(ctx, s.x, s.y, G.t); }));
       LANES.forEach((L, l) => { const b = G.town.bars[l]; if (!(b && b.seen)) drawUnknown(ctx, L.bar.x, L.bar.y - 26, G.t); });
       ctx.restore();
     }

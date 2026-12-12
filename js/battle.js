@@ -3,7 +3,7 @@
 // targets: for North Ridge (0) and Dry Creek (2), the key of the building that road's robots go for (null = the Hall).
 function newBattle(plan, T, targets) {
   const B = { robots: [], queues: [[], [], []], spawnT: [0, .6, 1.2], shots: [], fx: [], texts: [], over: false, won: false, time: 0, targets: targets || [null, null, null],
-    report: { laneCharge: [0, 0, 0], comp: { swarm: 0, armor: 0, boom: 0, ranged: 0 }, hallDmg: 0, seen: 0, towersLost: 0, bldgLost: [], killed: 0, sent: 0, none: false },
+    report: { laneCharge: [0, 0, 0], comp: { swarm: 0, armor: 0, boom: 0, ranged: 0 }, hallDmg: 0, seen: 0, towersLost: 0, bldgLost: [], bldgHit: [0, 0, 0], killed: 0, sent: 0, none: false },
     wrecks: {}, lost: {}, returned: {} };
   let any = false;
   for (let l = 0; l < 3; l++) SPAWN_ORDER.forEach(type => { const n = plan[l][type] || 0; for (let i = 0; i < n; i++) { B.queues[l].push(type); any = true; B.report.laneCharge[l] += ROBOTS[type].charge; B.report.sent++;
@@ -18,7 +18,7 @@ function structures(T) { return T.towers.concat(T.bars.filter(Boolean)); }
 function damageStructure(B, T, st, dmg) {
   if (st === 'hall') { dmg *= (B.hallArmor || .7); const d = Math.min(dmg, T.hallHp); T.hallHp -= dmg; B.report.hallDmg += d; SFX.hallHit(); if (T.hallHp <= 0) { T.hallHp = 0; B.over = true; B.won = true; SFX.hallFall(); B.fx.push({ kind: 'boom', x: HALL.x, y: HALL.y, k: 0, big: true }); } return; }
   if (st.bldg) {
-    if (st.down) return; st.hp -= dmg; st.hit = .15;
+    if (st.down) return; B.report.bldgHit[st.lane] += Math.min(dmg, st.hp) / st.max; st.hp -= dmg; st.hit = .15;
     if (st.hp <= 0) { const b = BUILDINGS.find(o => o.key === st.key);
       st.hp = 0; st.down = true; B.report.bldgLost.push(st.key);
       B.fx.push({ kind: 'boom', x: b.x, y: b.y - b.h / 2, k: 0, big: true }); shake(9); SFX.crash(b.x); SFX.hallHit();
