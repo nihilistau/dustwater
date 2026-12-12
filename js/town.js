@@ -4,7 +4,7 @@ function pick(a, r) { return a[Math.floor((r || Math.random)() * a.length)]; }
 function newTown() {
   const T = { hallMax: 1800, hallHp: 1800, deputies: 3, budget: 0, towers: [], bars: [null, null, null], paranoia: 8, threat: [0, 0, 0], comp: { swarm: 0, armor: 0, boom: 0, ranged: 0 },
     knowsTap: false, taps: 0, builds: [], belief: 1, nextId: 1, pop: 212,
-    denverOrders: 0, shipment: null, lastNight: LAST_NIGHT, railJobs: 0, lineCut: false, deputiesLost: 0, news: [] };
+    denverOrders: 0, shipment: null, lastNight: LAST_NIGHT, railJobs: 0, lineCut: false, deputiesLost: 0, rubble: [], news: [] };
   addTower(T, 1, 1, 'rifle', true); addTower(T, 0, 2, 'rifle', true); addTower(T, 2, 3, 'rifle', true);
   return T;
 }
@@ -38,6 +38,7 @@ function townDawn(T, night, report, weather) {
   // deputies come in by rail: a cut line keeps them away
   if (cut && RAIL.deputyCut === 'forever') T.deputiesLost++;
   T.deputies = Math.max(1, T.deputies - T.deputiesLost - (cut && RAIL.deputyCut === 'night' ? 1 : 0));
+  T.rubble.forEach(r => r.nights--); T.rubble = T.rubble.filter(r => r.nights > 0); // crews clear the wreckage
   T.towers.forEach(t => { t.hp = t.max; });
   T.bars.forEach(b => { if (b) b.hp = b.max; });
   T.pop += 6 + Math.floor(Math.random() * 10);
@@ -45,13 +46,14 @@ function townDawn(T, night, report, weather) {
   const upNight = night + 1, avail = k => TOWERS[k].minNight <= upNight;
   const counter = () => {
     const c = T.comp, top = Object.keys(c).sort((a, b) => c[b] - c[a])[0];
+    if (Math.random() > TUNING.counterSkill) return pick(Object.keys(TOWERS).filter(avail));
     if (c[top] < .5) return avail('gatling') && Math.random() < .5 ? 'gatling' : 'rifle';
     if (top === 'swarm') return avail('dynamite') ? 'dynamite' : 'rifle';
     if (top === 'armor') return avail('cannon') ? 'cannon' : avail('gatling') ? 'gatling' : 'rifle';
     if (top === 'ranged') return avail('cannon') ? 'cannon' : avail('dynamite') ? 'dynamite' : 'rifle';
     return avail('gatling') ? 'gatling' : 'rifle'; // boomers: kill them before they arrive
   };
-  let guard = 0;
+  let guard = 0, crews = TUNING.crews;
   while (guard++ < 12) {
     const w = T.threat.map(v => v + .18 + Math.random() * .25), sum = w.reduce((a, b) => a + b);
     let r = Math.random() * sum, lane = 0; while (r > w[lane]) { r -= w[lane]; lane++; } lane = Math.min(lane, 2);
@@ -59,13 +61,14 @@ function townDawn(T, night, report, weather) {
       const L = LANES[lane]; T.bars[lane] = { x: L.bar.x, y: L.bar.y, s: L.bar.s, hp: BARRICADE.hp + night * 12, max: BARRICADE.hp + night * 12, seen: false, lane };
       budget -= BARRICADE.cost; T.builds.push({ lane, type: 'barricade' }); continue;
     }
+    if (crews <= 0) break; // the carpenters are busy
     let type = counter(); if (avail('tesla') && T.paranoia > 55 && Math.random() < .35) type = 'tesla';
     const cost = TOWERS[type].cost;
     if (budget < cost) { if (budget >= TOWERS.rifle.cost && Math.random() < .5) type = 'rifle'; else break; }
-    const free = [0, 1, 2, 3].filter(s => !T.towers.some(t => t.lane === lane && t.slot === s));
-    if (free.length) { const s = free[Math.floor(Math.random() * free.length)]; addTower(T, lane, s, type, false); budget -= TOWERS[type].cost; T.builds.push({ lane, type }); continue; }
+    const free = [0, 1, 2, 3].filter(s => !T.towers.some(t => t.lane === lane && t.slot === s) && !T.rubble.some(r => r.lane === lane && r.slot === s));
+    if (free.length) { const s = free[Math.floor(Math.random() * free.length)]; addTower(T, lane, s, type, false); budget -= TOWERS[type].cost; T.builds.push({ lane, type }); crews--; continue; }
     const weak = T.towers.filter(t => t.lane === lane && TOWERS[t.type].cost < TOWERS[type].cost).sort((a, b) => TOWERS[a.type].cost - TOWERS[b.type].cost)[0];
-    if (weak && budget >= TOWERS[type].cost - TOWERS[weak.type].cost) { budget -= TOWERS[type].cost - TOWERS[weak.type].cost; addTower(T, lane, weak.slot, type, false); T.builds.push({ lane, type, upgrade: true }); continue; }
+    if (weak && budget >= TOWERS[type].cost - TOWERS[weak.type].cost) { budget -= TOWERS[type].cost - TOWERS[weak.type].cost; addTower(T, lane, weak.slot, type, false); T.builds.push({ lane, type, upgrade: true }); crews--; continue; }
     if (budget >= 50 && T.hallMax < 3000) { T.hallMax += 40; T.hallHp += 40; budget -= 50; T.builds.push({ note: 'hall' }); continue; }
     break;
   }
@@ -119,6 +122,7 @@ function gazette(T, night, report, P) {
   if (!report.none && report.comp[fear] > 0) body.push({ swarm: 'The small fast ones are the talk of the saloon. The blacksmith is said to be "working on something that goes bang in a wide way."', armor: 'Folk are rattled by the big drilling carts. Talk at the bank is of "a proper cannon, like they have in Denver."', boom: 'The walking bombs have the town spooked. Deputies are told to "shoot them early, and from far away."', ranged: 'The machines that shoot back are a new and unwelcome development, says the Sheriff, who has ordered heavier guns.' }[fear]);
   const moodLine = { Calm: 'Business at the saloon is brisk and the mood is good.', Uneasy: 'There is a nervousness in town. Sales of padlocks are up.', Nervous: 'The church bell now rings on the hour "for reassurance." It is not reassuring.', Panicked: 'Several families have packed their wagons "just in case." The Mayor calls them "un-Dustwaterian."', Hysterical: 'The Mayor has ordered every lantern lit all night. Citizens report seeing glowing red eyes "everywhere, including in the soup."' }[mood];
   body.push(moodLine);
+  if (T.rubble.length) body.push(pick(['Work crews are still hauling wreckage off the roads. The Sheriff promises the posts will be rebuilt "directly, or soon after."', 'The carpenters report they are "behind on posts, ahead on coffins." Wreckage still blocks parts of the roads.', 'Wreckage from the night\'s fighting still litters the roads. The Mayor has ordered it cleared "at a dignified pace."']));
   if (T.knowsTap) body.push('The telegraph office warns that the line "makes funny noises" and that messages "may not be private." The Sheriff says he has "a plan for that."');
   const RAIL_NEWS = {
     trestle: 'The Fort Bridger line was blown apart at Coyote Trestle yesterday. Repair crews say the Cavalry will be a day late, and so will the lumber, the cartridges, the payroll and the new deputy from Laramie. The Mayor says the Cavalry "was always going to be a day late."',

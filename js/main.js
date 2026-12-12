@@ -244,7 +244,7 @@ function showHowTo() {
   <ul><li><b>Day:</b> you have 3 blocks of daylight (☀). Spend them scavenging parts, splicing the telegraph, or scouting a road. Building robots and power in the Workshop is free, if you have the parts.</li>
   <li><b>Sun = power.</b> Your solar panels charge the battery at nightfall. Every robot needs charge to wake. Cloudy days and dust storms mean weak nights.</li>
   <li><b>Night:</b> assign robots to the three roads and release them. They fight their way to the Town Hall. Recall the survivors to save them for tomorrow.</li>
-  <li><b>The town learns.</b> It remembers which roads you used and what you sent, and builds counters at dawn. Feint, switch roads, change your mix.</li>
+  <li><b>The town learns.</b> It remembers which roads you used and what you sent, and builds counters at dawn. Feint, switch roads, change your mix. Its carpenters can only put up two posts a day, and a wrecked post leaves rubble for three days, so press an advantage while it lasts.</li>
   <li><b>Information costs.</b> Towers built since dawn are hidden until you scout or attack. Telegrams reveal the Sheriff's plans, unless he knows you're listening.</li>
   <li><b>Salvage:</b> wrecked towers drop parts on the battlefield. A Gatling Nest gives you a Gatling Bot; a Tesla Coil gives you Sparky. Collect them the next day before the town does.</li>
   <li><b>The railroad:</b> blow the trestle to delay the Cavalry, or derail a train. If it's carrying the town's crates from Denver, they're yours. The rail guard grows every time.</li>
@@ -309,7 +309,7 @@ function frame(now) {
     if (G.screen === 'plan' || G.screen === 'day') {
       // ghost markers on lane slots the player hasn't seen
       ctx.save(); ctx.globalAlpha = .8;
-      LANES.forEach((L, l) => L.slots.forEach((s, k) => { const tw = G.town.towers.find(t => t.lane === l && t.slot === k); if (tw && tw.seen) return; drawUnknown(ctx, s.x, s.y, G.t); }));
+      LANES.forEach((L, l) => L.slots.forEach((s, k) => { const tw = G.town.towers.find(t => t.lane === l && t.slot === k); if ((tw && tw.seen) || G.town.rubble.some(r => r.lane === l && r.slot === k)) return; drawUnknown(ctx, s.x, s.y, G.t); }));
       LANES.forEach((L, l) => { const b = G.town.bars[l]; if (!(b && b.seen)) drawUnknown(ctx, L.bar.x, L.bar.y - 26, G.t); });
       ctx.restore();
     }

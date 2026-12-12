@@ -19,7 +19,7 @@ function damageStructure(B, T, st, dmg) {
   st.hp -= dmg; st.hit = .15;
   if (st.hp <= 0) {
     if (st.s !== undefined && st.lane !== undefined && T.bars[st.lane] === st) { T.bars[st.lane] = null; addWreck(B, BARRICADE.wreck); floatText(B, st.x, st.y - 30, 'Barricade down!', '#ffd23f', 20); }
-    else { T.towers = T.towers.filter(t => t !== st); addWreck(B, TOWERS[st.type].wreck); B.report.towersLost++; floatText(B, st.x, st.y - 60, TOWERS[st.type].name + ' wrecked!', '#ffd23f', 20); }
+    else { T.towers = T.towers.filter(t => t !== st); if (TUNING.rubbleNights > 0) T.rubble.push({ lane: st.lane, slot: st.slot, x: st.x, y: st.y, nights: TUNING.rubbleNights + 1 }); addWreck(B, TOWERS[st.type].wreck); B.report.towersLost++; floatText(B, st.x, st.y - 60, TOWERS[st.type].name + ' wrecked!', '#ffd23f', 20); }
     B.fx.push({ kind: 'boom', x: st.x, y: st.y - 20, k: 0, big: false }); shake(6); SFX.crash(st.x);
   }
 }
@@ -105,6 +105,14 @@ function stepBattle(B, T, dt) {
 }
 function recallAll(B) { B.robots.forEach(r => { if (!r.dead) { B.returned[r.type] = (B.returned[r.type] || 0) + 1; r.dead = true; } }); B.robots = []; B.queues.forEach((q, i) => { q.forEach(t => B.returned[t] = (B.returned[t] || 0) + 1); B.queues[i] = []; }); B.over = true; }
 
+// What's left of a wrecked post: the town can't rebuild there until its crews clear it.
+function drawRubble(c, x, y, seed) {
+  const r = rng(seed + 11); shadow(c, x, y + 2, 34, 8);
+  line(c, x - 26, y - 4, x + 14, y - 14, 6, '#7a5230'); line(c, x - 6, y - 2, x + 26, y - 8, 6, '#8a6038'); // charred planks
+  for (let i = 0; i < 5; i++) rock(c, x - 22 + r() * 44, y + 2 - r() * 6, 5 + r() * 6);
+  line(c, x + 8, y - 6, x + 18, y - 24, 3, '#5a3a20'); // a broken post sticking up
+}
+
 // Smoke rising from the railroad on the horizon after a sabotage, with a flash when it first goes off.
 function drawRailFx(c, f, t) {
   const age = t - f.t0, y0 = HORIZON - 8;
@@ -128,6 +136,7 @@ function drawWorld(c, G, t) {
   const ents = [];
   T.towers.forEach(tw => { if (tw.seen || G.screen === 'night') ents.push({ y: tw.y, f: () => drawTower(c, tw, t, tw.flash) }); });
   T.bars.forEach(b => { if (b && (b.seen || G.screen === 'night')) ents.push({ y: b.y, f: () => drawBarricade(c, b) }); });
+  (T.rubble || []).forEach(r => ents.push({ y: r.y - 1, f: () => drawRubble(c, r.x, r.y, r.lane * 4 + r.slot) }));
   ents.push({ y: HALL.y + 52, f: () => drawHall(c, T.hallHp, T.hallMax, t, tod) });
   if (B) B.robots.forEach(r => { if (!r.dead) ents.push({ y: r.y, f: () => { drawRobot(c, r.type, r.x, r.y, r.t, .9, r.hit); if (r.hp < r.max) { c.fillStyle = '#2b1a10'; c.fillRect(r.x - 15, r.y + 4, 30, 5); c.fillStyle = '#ffd23f'; c.fillRect(r.x - 14, r.y + 5, 28 * r.hp / r.max, 3); } } }); });
   // idle robots peeking from the mine in the day

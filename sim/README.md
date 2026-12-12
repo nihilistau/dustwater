@@ -14,33 +14,65 @@ Each game runs about 0.15 s. Random numbers are seeded, so a run with the same s
 All bots see every tower (a human has to scout) and send everything down the least-defended road.
 - `naive`: attacks every night with everything it has.
 - `bank`: waits until the battery is nearly full, then attacks. Attacks early if the Town Hall is below half HP, or on the last night.
-- `best`: `bank`, plus a Tumbleweed-heavy army (they ignore towers and run for the Hall), up to 6 Boomers to crack towers, batteries up to 80, and one Rail Yard trip for gears when it runs out.
+- `simple`: `bank`, plus a Tumbleweed-heavy army (they ignore towers and run for the Hall), up to 6 Boomers to crack towers, batteries up to 80, and one Rail Yard trip for gears when it runs out.
+- `best`: `simple`, but it adapts the way a player would. It reads the town's counters and builds the opposite (armour against Dynamite Shacks and Tesla Coils, swarms against cannons). It attacks the road that's weakest against its own army, goes to the Rail Yard for gears when it needs Drillers, and always banks a full wave instead of trickling robots in.
 - `+trestle-late` / `+trestle-asap` / `+trestle-prestrike`: blows the trestle when the Cavalry is 3 nights out, whenever it has 2 dynamite, or the day before its battery fills (so the town is short a deputy on the night of the big attack).
 - `+derail`: once the town is at least Nervous (the HUD shows this, and crates are only ordered when it's scared), splices the telegraph each day and derails the next train when a telegram mentions Denver crates. That includes the town's fake ones.
 - `+both`: prestrike and derail together.
 
 ## Columns
-- **wins**: win rate. **±**: 95% margin of error. **win night**: average night of a win.
+- **wins**: win rate. **±**: 95% margin of error. **win night**: average night of a win. **late wins**: share of wins after Night 5.
 - **hall dmg**: total Town Hall damage over the game. **lowest hall**: the lowest Hall HP reached, as a share of its maximum. These still move when nobody wins.
 - **delay**: nights the Cavalry was delayed. **crates seized / arrived**: Denver shipments per game. **freight**: freight trains derailed. **ambushes**: rail guard ambushes.
 
-## Current results, after the tuning pass (300 games each, seed 1)
+## Current results, after the first-wave fix (300 games each)
+Seed 1:
 ```
-strategy           wins   ±     win night  hall dmg  lowest hall  delay  crates seized  freight  ambushes  crates arrived
-naive                0%     0%  -          279        89%         0.0    0.00           0.0      0.0       1.99
-bank                 4%     2%  5.8        1156       47%         0.0    0.00           0.0      0.0       1.46
-best                19%     4%  4.8        1291       34%         0.0    0.00           0.0      0.0       1.37
-best+trestle-late   19%     4%  4.8        1292       34%         2.3    0.00           0.0      0.5       1.38
-best+trestle-asap   19%     4%  4.2        1019       46%         2.8    0.00           0.0      0.8       1.41
-best+trestle-prestrike  24%     5%  4.3        1327       30%         1.8    0.00           0.0      0.3       1.26
-best+derail         19%     4%  4.6        1260       35%         0.0    0.43           0.1      0.0       0.99
-best+both           28%     5%  4.3        1316       31%         1.7    0.35           0.0      0.5       0.87
+strategy                wins   ±     win night  late wins  hall dmg  lowest hall  delay  crates seized  freight  ambushes  crates arrived
+naive                     0%     0%  -          -          221        90%         0.0    0.00           0.0      0.0       2.00
+bank                      3%     2%  4.5         13%       1127       46%         0.0    0.00           0.0      0.0       1.36
+simple                   16%     4%  4.6         13%       1307       32%         0.0    0.00           0.0      0.0       1.44
+best                     19%     4%  5.2         31%       1374       30%         0.0    0.00           0.0      0.0       1.43
+best+trestle-late        20%     5%  5.4         30%       1415       30%         2.1    0.00           0.0      0.5       1.42
+best+trestle-asap        21%     5%  4.4         17%       1146       41%         2.7    0.00           0.0      0.8       1.42
+best+trestle-prestrike   32%     5%  5.3         27%       1452       25%         2.0    0.00           0.0      0.4       1.27
+best+derail              19%     4%  5.2         32%       1377       30%         0.0    0.57           0.1      0.0       0.94
+best+both                31%     5%  5.1         18%       1402       27%         1.9    0.42           0.1      0.8       0.90
 ```
-- Attacking every night never wins. Banking wins 4%. The best bot wins 19%, and **24–32% when it times rail sabotage well**: blowing the trestle the day before the big attack, plus derailing Denver crates. Blowing the trestle at random or late does nothing.
-- A second seed (300 games, seed 2): best 19%, best+trestle-prestrike 31%, best+both 32%. The baseline holds. The sabotage bonus has a wide margin (±5 points per run), so call it **+5 to +13 points**.
-- Most wins still come from the first big wave (Night 4–5). The bots don't feint, recall or scout, and they see every tower, so a human's curve will differ.
+Seed 2:
+```
+strategy                wins   ±     win night  late wins  hall dmg  lowest hall  delay  crates seized  freight  ambushes  crates arrived
+naive                     0%     0%  -          -          223        90%         0.0    0.00           0.0      0.0       1.99
+bank                      4%     2%  5.0         18%       1198       43%         0.0    0.00           0.0      0.0       1.37
+simple                   15%     4%  4.8         18%       1333       31%         0.0    0.00           0.0      0.0       1.47
+best                     18%     4%  5.4         34%       1376       30%         0.0    0.00           0.0      0.0       1.48
+best+trestle-prestrike   30%     5%  5.2         28%       1435       27%         2.1    0.00           0.0      0.4       1.29
+best+both                26%     5%  5.1         23%       1402       28%         2.0    0.49           0.1      0.7       0.89
+```
+- Attacking every night never wins. Banking wins 3–4%. The adaptive bot wins 18–19%, and **about a third of its wins now come after Night 5**. Before this fix, none did.
+- Well-timed rail sabotage (blowing the trestle the day before the big attack) lifts it to 30–32%. Blowing the trestle at random or late adds little.
+- The bots don't feint, recall or scout, and they see every tower, so a human's curve will differ.
 
-## The tuning pass (12 Dec 2026)
+## The first-wave fix (12 Dec 2026)
+Before: every win came from the first big wave around Night 4–5. Later waves did about 30 Hall damage on average, against ~1,200 for the first.
+
+What the measurements showed:
+- **Not barricades.** First waves that met a barricade did *more* damage.
+- **Not deputies, Hall repair, or any single tower type.** Turning each off left later waves under 90 damage.
+- **A swap test found it.** Wave 1's army does 1,092 damage against wave 1's town but only 119 against wave 2's. Giving wave 2's town back wave 1's *towers* restored 474. Barricades and deputies changed almost nothing.
+- Between waves the town re-armed every road with the counter to what it had just seen (rifles → Dynamite Shacks → Tesla Coils), filling all 12 slots by about Night 5 and rebuilding whatever was wrecked the next dawn.
+- **The old bot made it worse.** Its "finish it off" rule trickled small waves in every night once the Hall was hurt. Even banked waves failed, though, because it never changed what it built. Hence the new adaptive `best` bot.
+- **Even the adaptive bot failed** (about 50 damage per later wave). It wrecked up to 5 towers a wave, but the town rebuilt them all at dawn, so no progress carried over.
+
+The fix makes that progress stick. These live in `TUNING` in js/data.js:
+- `crews: 2`: the town can build or upgrade only 2 towers per dawn. Barricades and Hall work don't count.
+- `rubbleNights: 3`: a wrecked tower leaves rubble, and nothing can be built on that slot for 3 dawns.
+- Those made the game easier (31%), so the deputies went back to +1 every 3 nights (`deputiesEvery: 3`), and Hall repair went from 60 to 30 a day. Hall repair barely matters (60/30/0 all gave 31–32%).
+- Sweep results (adaptive bot, 160–200 games): no change → 16%, 0% late. Crews 2 + rubble 3 → 28–31%, ~30% late. Plus deputies every 3 → 17–20%, 20–33% late.
+
+## The tuning pass (12 Dec 2026, earlier)
+Results then: naive 0%, bank 4%, simple 19%, with well-timed rail sabotage 24–32%. All wins came from the first wave.
+
 Starting point: every bot won 0–4%. Sweeping one knob at a time (best bot, 100 games each):
 - **Deputies firing from the Hall decided everything.** 1 deputy, +1 every 3 nights: 2% → 67%.
 - Everything else barely moved it: Hall repair 60 → 0 (2%), panic spending 1/3 → 0 (3%), nightly budget growth 26 → 14 (4%), new-tower HP growth off (2%), fear from Hall damage halved (2%), carry-over cap 120 → 40 (2%). Base budget 70 → 40: 11%.

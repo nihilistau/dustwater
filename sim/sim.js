@@ -78,7 +78,7 @@ function playGame(g, opts) {
     while (slots-- > 0) {
       if (Object.keys(P.wrecks).some(k => P.wrecks[k] > 0)) scavenge('field');
       else if (opts.scav === 'junk' || (P.parts.glass < 2 && P.panels < 8) || P.parts.scrap < 2) scavenge('junk');
-      else if (opts.scav === 'rail' && P.parts.gear < 1 && slots === 0) scavenge('rail'); // one noisy trip for gears
+      else if (opts.scav === 'rail' && P.parts.gear < 1 && (slots === 0 || (opts.adapt && antiSwarm()))) scavenge('rail'); // noisy trips for gears
       else scavenge('mine');
     }
     // the workshop: panels first, then the best robots the parts allow
@@ -87,16 +87,23 @@ function playGame(g, opts) {
       if (opts.battery !== false && P.cap < (opts.maxCap || 80) && P.panels >= 5 && can({ scrap: 3, wire: 2 })) { pay({ scrap: 3, wire: 2 }); P.cap += 20; continue; }
       // opts.mix: 'boom' (default) spends dynamite on Boomers; 'rush' keeps a few Boomers to crack towers
       // and puts copper into Tumbleweeds, which ignore towers and run for the Hall.
-      const order = opts.mix === 'rush' ? ['gatling', 'sparky', 'driller', 'roller', 'boomer', 'scrapper'] : ['gatling', 'sparky', 'driller', 'boomer', 'scrapper'];
-      const k = order.find(r => can(ROBOTS[r].cost) && (r !== 'boomer' || (P.parts.dynamite > reserve() && (opts.mix !== 'rush' || P.robots.boomer < 6)))
+      // opts.adapt: build armour (Drillers, Boomers) when the town has built against swarms, swarms when it has built cannons.
+      const rush = opts.mix === 'rush' && !(opts.adapt && antiSwarm());
+      const order = rush ? ['gatling', 'sparky', 'driller', 'roller', 'boomer', 'scrapper'] : ['gatling', 'sparky', 'driller', 'boomer', 'scrapper'];
+      const k = order.find(r => can(ROBOTS[r].cost) && (r !== 'boomer' || (P.parts.dynamite > reserve() && (!rush || P.robots.boomer < 6)))
         && (r !== 'roller' || P.panels >= 8 || P.parts.wire >= 2));
       if (k) { pay(ROBOTS[k].cost); P.robots[k]++; continue; }
       break;
     }
   }
-  // the lane with the least firepower (the bot cheats and sees every tower)
+  // Has the town built more against swarms (dynamite, Tesla) than against armour (cannons)?
+  function antiSwarm() { const n = t => T.towers.filter(x => x.type === t).length; return n('dynamite') + n('tesla') > n('cannon') + 1; }
+  // the lane with the least firepower (the bot cheats and sees every tower). With opts.adapt, towers that counter
+  // the army it would send count triple: splash and Tesla against a light army, cannons against a heavy one.
   function weakestLane() {
-    const score = [0, 1, 2].map(l => T.towers.filter(t => t.lane === l).reduce((a, t) => a + t.hp * TOWERS[t.type].dmg / TOWERS[t.type].rate / 100, 0) + (T.bars[l] ? T.bars[l].hp / 4 : 0));
+    const light = P.robots.roller + P.robots.scrapper > P.robots.driller * 2;
+    const mult = t => !opts.adapt ? 1 : (light && (t === 'dynamite' || t === 'tesla')) || (!light && t === 'cannon') ? 3 : 1;
+    const score = [0, 1, 2].map(l => T.towers.filter(t => t.lane === l).reduce((a, t) => a + mult(t.type) * t.hp * TOWERS[t.type].dmg / TOWERS[t.type].rate / 100, 0) + (T.bars[l] ? T.bars[l].hp / 4 : 0));
     return score.indexOf(Math.min(...score));
   }
   function nightPlan() {
@@ -138,11 +145,14 @@ function playGame(g, opts) {
 }
 
 // ---------- run ----------
-// 'best' is the strongest bot found so far: bank charge, finish off a hurt Hall, Tumbleweed-heavy, one Rail Yard trip for gears.
-const BEST = { bank: true, mix: 'rush', scav: 'rail' };
+// 'simple' banks charge, finishes off a hurt Hall, builds Tumbleweed-heavy and makes one Rail Yard trip for gears.
+// 'best' (the strongest bot so far) also adapts: it reads the town's counters, builds the opposite and picks the road
+// weakest against its own army, and it always banks a full wave instead of trickling robots in.
+const SIMPLE = { bank: true, mix: 'rush', scav: 'rail' }, BEST = { ...SIMPLE, adapt: true, finish: false };
 const STRATEGIES = {
   naive: { bank: false },
   bank: { bank: true },
+  simple: SIMPLE,
   best: BEST,
   'best+trestle-late': { ...BEST, trestle: 'late' },
   'best+trestle-asap': { ...BEST, trestle: 'asap' },
@@ -154,12 +164,12 @@ if (require.main === module) {
   const n = +process.argv[2] || 200, seed = +process.argv[3] || 1, names = process.argv.slice(4).length ? process.argv.slice(4) : Object.keys(STRATEGIES);
   const pct = x => (100 * x).toFixed(0).padStart(3) + '%', avg = (a, f) => a.length ? (a.reduce((s, r) => s + f(r), 0) / a.length) : 0;
   console.log(`${n} games per strategy, seed ${seed}\n`);
-  const cols = [['strategy', 18], ['wins', 6], ['±', 5], ['win night', 10], ['hall dmg', 9], ['lowest hall', 12], ['delay', 6], ['crates seized', 14], ['freight', 8], ['ambushes', 9], ['crates arrived', 14]];
-  console.log(cols.map(([h, w]) => h.padEnd(w)).join(' '));
+  const cols = [['strategy', 23], ['wins', 6], ['±', 5], ['win night', 10], ['late wins', 10], ['hall dmg', 9], ['lowest hall', 12], ['delay', 6], ['crates seized', 14], ['freight', 8], ['ambushes', 9], ['crates arrived', 14]];
+  console.log(cols.map(([h, w]) => h.padEnd(w)).join(' ')); // late wins: share of wins after Night 5
   names.forEach(name => {
     const res = []; for (let i = 0; i < n; i++) res.push(playGame(loadGame(seed * 100003 + i), STRATEGIES[name]));
     const wins = res.filter(r => r.won), p = wins.length / n, se = Math.sqrt(p * (1 - p) / n) * 1.96; // 95% margin
-    const row = [name, pct(p), pct(se), wins.length ? avg(wins, r => r.night).toFixed(1) : '-', avg(res, r => r.hallDmg).toFixed(0), pct(avg(res, r => r.lowestHall)),
+    const row = [name, pct(p), pct(se), wins.length ? avg(wins, r => r.night).toFixed(1) : '-', wins.length ? pct(wins.filter(r => r.night > 5).length / wins.length) : '-', avg(res, r => r.hallDmg).toFixed(0), pct(avg(res, r => r.lowestHall)),
       avg(res, r => r.delay).toFixed(1), avg(res, r => r.derailCrates).toFixed(2), avg(res, r => r.derailFreight).toFixed(1), avg(res, r => r.ambushes).toFixed(1), avg(res, r => r.cratesArrived).toFixed(2)];
     console.log(row.map((v, i) => String(v).padEnd(cols[i][1])).join(' '));
   });

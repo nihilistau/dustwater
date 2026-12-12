@@ -15,10 +15,11 @@ The core pillars came out of the original brainstorm:
 
 ## Balance (see sim/README.md)
 - `node sim/sim.js` plays the real town AI and battle code with scripted bots. The town's numbers live in `TUNING` (js/data.js).
-- After the 12 Dec 2026 tuning pass (300 games each): naive 0%, "bank it" 4%, best bot 19%, best bot with well-timed rail sabotage 24–32% (two seeds). Before it, every bot won 0–4%.
-- **The deputies firing from the Hall are the biggest lever on difficulty by far.** Now `3 + night/4` (was `night/2`). Budget, Hall repair and panic spending barely move the win rate.
-- Most wins still come from the first big wave around Night 4–5. The bots don't feint, recall or scout, and they see every tower, so a human's curve will differ.
-- Other knobs: Hall 1800 HP and armour ×0.7 (`B.hallArmor`), deputy range 230, `SOLAR_PER_PANEL = 4`, Hall regen 60/day, town budget `70 + 26·night + paranoia/3`.
+- Current (12 Dec 2026, 300 games): naive 0%, "bank it" 3–4%, adaptive bot 18–19% with about a third of wins after Night 5, adaptive bot with well-timed rail sabotage 30–32%.
+- **The deputies firing from the Hall are the biggest single lever on difficulty.** Now `3 + night/3`. Budget, Hall repair and panic spending barely move the win rate.
+- **Progress carries over between waves.** The town's crews build or upgrade only 2 towers per dawn, and a wrecked tower leaves rubble that blocks its slot for 3 dawns. Without this, the town re-armed every road with fresh counters each dawn, and every win came from the first wave. See sim/README.md for how that was diagnosed.
+- The bots don't feint, recall or scout, and they see every tower, so a human's curve will differ.
+- Other knobs: Hall 1800 HP and armour ×0.7 (`B.hallArmor`), deputy range 230, `SOLAR_PER_PANEL = 4`, Hall regen 30/day, town budget `70 + 26·night + paranoia/3`.
 
 ## Rail sabotage (RAIL in js/data.js, sabotage() in js/main.js)
 - A day action: ☀ plus dynamite. **Trestle** (2 dynamite): `T.lastNight` +1, max +3. Tomorrow's train can't get through, so at the next dawn the town has one deputy fewer for that night and 50% less budget (`RAIL.supplyCut`, `RAIL.deputyCut`). **Derail** (1 dynamite): seizes the Denver crates if a shipment is in transit (4 scrap, 2 gears, 2 dynamite, 40% chance of a Gatling barrel); otherwise ordinary freight (a few scrap, wire, gears).

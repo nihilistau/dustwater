@@ -46,10 +46,13 @@ const SOLAR_PER_PANEL = 4, LAST_NIGHT = 12;
 const TUNING = {
   budgetBase: 70, budgetPerNight: 26, // dawn budget = base + perNight x night + paranoia x paranoiaBudget (+ carry-over)
   paranoiaBudget: 1 / 3, budgetCarry: 120,
-  hallRegen: 60, // Town Hall HP repaired every dawn
+  hallRegen: 30, // Town Hall HP repaired every dawn
   hallDmgParanoia: 1 / 30, // paranoia gained per point of Hall damage
   vetPerNight: .06, // new towers get this much extra HP per night
-  deputiesBase: 3, deputiesEvery: 4 // deputies firing from the Hall: base + night / every. The biggest lever on difficulty by far.
+  crews: 2, // towers the town can build or upgrade per dawn (barricades and Hall work don't count)
+  rubbleNights: 3, // a wrecked tower leaves rubble: the town can't build on that slot for this many dawns
+  counterSkill: 1, // chance the town builds the right counter to what it has seen (otherwise a random tower)
+  deputiesBase: 3, deputiesEvery: 3 // deputies firing from the Hall: base + night / every. The biggest lever on difficulty by far.
 };
 
 // Rail sabotage. Every job raises the guard: ambush chance = guardStep x jobs so far (capped).

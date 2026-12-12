@@ -12,7 +12,7 @@ It's 1879, and a silver boomtown digs a little too deep. Behind the rock is a se
 ## The loop
 - **Day.** You get 3 blocks of daylight (☀). Spend them scavenging (Junkyard, Rail Yard, Deep Mine, last night's Battlefield), splicing the telegraph, scouting a road, or sabotaging the railroad. Building in the Workshop is free if you have the parts. Your solar panels charge the battery at nightfall, and weather matters.
 - **Night.** Assign robots to the three roads (North Ridge, Main Road, Dry Creek) and release them. Each robot needs battery charge to wake. Recall the survivors to keep them for tomorrow.
-- **Dawn.** The town remembers which roads you used and what you sent, then builds counters: dynamite against swarms, cannons against armour, and so on. Then the Dustwater Gazette reports the night with rising paranoia.
+- **Dawn.** The town remembers which roads you used and what you sent, then builds counters: dynamite against swarms, cannons against armour, and so on. Its carpenters can only put up two posts a day, and a wrecked post leaves rubble for three days, so a strong attack opens a gap you can push through. Then the Dustwater Gazette reports the night with rising paranoia.
 - **The railroad.** Blow Coyote Trestle (2 dynamite) to delay the Cavalry by a night (up to 3 times) and leave the town a deputy short the next night. Or derail the next train (1 dynamite): if it's carrying the town's crates from Denver, you take them. Each job makes an ambush by the rail guard more likely.
 - **Win** by destroying the Town Hall. You **lose** if the Cavalry arrives by rail after Night 12 (later if you've delayed it).
 
