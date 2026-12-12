@@ -55,6 +55,19 @@ const TUNING = {
   deputiesBase: 3, deputiesEvery: 3 // deputies firing from the Hall: base + night / every. The biggest lever on difficulty by far.
 };
 
+// Difficulty: each level replaces some TUNING numbers for the run (see applyDifficulty). Calibrated with sim/sim.js.
+const TUNING_BASE = Object.assign({}, TUNING);
+const DIFFICULTY = {
+  // win rates for the simulator's best bot (200 games): easy 38%, normal 19%, hard 10%
+  easy: { name: 'Greenhorn', desc: 'A sleepy town: deputies arrive slowly and money is tight.', tuning: { deputiesEvery: 5, budgetPerNight: 20 } },
+  normal: { name: 'Prospector', desc: 'The town as intended.', tuning: {} },
+  hard: { name: 'Desperado', desc: 'A town that saw you coming: a new deputy every other night.', tuning: { deputiesEvery: 2 } }
+};
+function applyDifficultyLevel(key) { Object.assign(TUNING, TUNING_BASE, (DIFFICULTY[key] || DIFFICULTY.normal).tuning); }
+
+// Rally orders at night (the mine's steam whistle): cost in battery charge, and how far from the mine robots can still change road.
+const RALLY = { cost: 3, x: 480 };
+
 // Rail sabotage. Every job raises the guard: ambush chance = guardStep x jobs so far (capped).
 const RAIL = {
   trestle: { name: 'Blow the Coyote Trestle', cost: { dynamite: 2 }, x: 1000 },

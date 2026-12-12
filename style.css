@@ -77,3 +77,11 @@ h1,h2,h3,.western{font-family:'Rye',Georgia,serif;font-weight:normal;margin:0}
 #toast div{background:#2b1a10;color:#ffe9b0;border-radius:12px;padding:5px 14px;font-size:20px;animation:pop 3.2s forwards}
 @keyframes pop{0%{opacity:0;transform:translateY(-8px)}8%{opacity:1;transform:none}80%{opacity:1}100%{opacity:0}}
 #mute{position:absolute;right:14px;top:72px;font-size:18px;padding:2px 8px}
+
+.menu .diff{display:flex;gap:6px;justify-content:center;margin-top:6px}
+.menu .diff .btn{width:auto}
+.menu .diff .btn.on{background:#d63a2f;color:#fff}
+.menu .diffdesc{font-size:14px;color:#f6e7c6;text-align:center;text-shadow:0 2px 0 #2b1a10;max-width:320px}
+#tip{position:absolute;right:14px;top:110px;width:330px;background:#fff6e0;border:3px solid #2b1a10;border-radius:14px;padding:10px 12px;font-size:16px;line-height:1.3;box-shadow:0 5px 0 rgba(43,26,16,.35);z-index:5}
+#tip .tipb{display:flex;gap:6px;justify-content:flex-end;margin-top:8px}
+#tip.hidden{display:none}

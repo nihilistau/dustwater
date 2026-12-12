@@ -18,15 +18,61 @@ const totalRobots = P => ROBOT_ORDER.reduce((a, k) => a + P.robots[k], 0);
 const solarGain = P => Math.round(P.panels * SOLAR_PER_PANEL * P.weather.f);
 function rollWeather() { const tot = WEATHER.reduce((a, w) => a + w.w, 0); let r = Math.random() * tot; for (const w of WEATHER) { if ((r -= w.w) < 0) return w; } return WEATHER[0]; }
 
+// ---------- Save / continue ----------
+// The run is saved in the browser whenever the day screen changes (every day action), so a refresh or a closed tab
+// comes back to the current day. A finished game deletes the save.
+const SAVE_KEY = 'dustwater-save';
+function saveGame() { try { localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 1, P: G.P, town: G.town, night: G.night, diff: G.diff, at: Date.now() })); } catch (e) { } }
+function loadSave() { try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); return s && s.v === 1 && s.P && s.town ? s : null; } catch (e) { return null; } }
+function clearSave() { try { localStorage.removeItem(SAVE_KEY); } catch (e) { } }
+function continueGame() {
+  const s = loadSave(); if (!s) return showMenu();
+  G.P = s.P; G.town = s.town; G.night = s.night; G.diff = s.diff || 'normal'; G.battle = null;
+  G.P.weather = WEATHER.find(w => w.name === G.P.weather.name) || WEATHER[0];
+  G.tod = G.todTarget = 0; modal.classList.add('hidden'); applyDifficulty(); startDay(true);
+}
+
+// ---------- Tips: a light tutorial ----------
+// Each tip shows once, the first time its moment comes up, and is remembered in the browser. "No more tips" turns them off.
+const TIP_KEY = 'dustwater-tips';
+const TIPS = [
+  { k: 'day1', when: () => G.screen === 'day' && G.P.day === 1 && G.P.slots === 3, text: 'You have <b>3 blocks of daylight ☀</b>. Spend one on <b>⛏️ Scavenge</b> to find parts. The Deep Mine is safe; the Junkyard and Rail Yard make the town nervous.' },
+  { k: 'workshop', when: () => G.screen === 'day' && G.P.day === 1 && G.P.slots < 3, text: 'Open the <b>🔧 Workshop</b> and turn parts into robots. Building is free. <b>Solar panels</b> mean more battery charge every night.' },
+  { k: 'nightfall', when: () => G.screen === 'day' && G.P.day === 1 && G.P.slots === 0, text: 'Out of daylight. Press <b>🌙 Nightfall</b> to plan tonight\'s attack.' },
+  { k: 'plan', when: () => G.screen === 'plan', text: 'Put robots on a road with <b>+</b>. Each costs battery charge. North Ridge and Dry Creek can go for a <b>building</b> instead of the Hall. Then <b>Release the robots!</b> (Or stay in the mine and bank the charge.)' },
+  { k: 'night', when: () => G.screen === 'night' && G.battle && !G.battle.report.none, text: `They fight their way to the Town Hall. <b>↩ Recall</b> brings the survivors home for tomorrow. <b>⏩</b> speeds things up. <b>Rally</b> them for ⚡${RALLY.cost}: click a road near the mine to switch robots that haven't reached the posts yet, or click a building or the Hall to retarget a side road.` },
+  { k: 'day2', when: () => G.screen === 'day' && G.P.day === 2, text: 'The town saw what you sent and built <b>counters</b> overnight. <b>📡 Telegraph</b> reads the Sheriff\'s orders; <b>🔭 Scout</b> shows what\'s on a road. Change roads and change your mix.' },
+  { k: 'day3', when: () => G.screen === 'day' && G.P.day >= 3, text: '<b>🚂 Railroad:</b> blow the trestle to make the Cavalry late and the town a deputy short, best the day before a big attack. Every building you wreck costs the town something until it\'s rebuilt.' }
+];
+function tipsSeen() { try { return JSON.parse(localStorage.getItem(TIP_KEY)) || {}; } catch (e) { return {}; } }
+function markTip(k) { const s = tipsSeen(); s[k] = 1; try { localStorage.setItem(TIP_KEY, JSON.stringify(s)); } catch (e) { } }
+function maybeTip() {
+  const el = $('tip'), seen = tipsSeen();
+  if (seen.off) { el.classList.add('hidden'); return; }
+  if (!el.classList.contains('hidden') && el.dataset.k && !seen[el.dataset.k]) { const cur = TIPS.find(t => t.k === el.dataset.k); if (cur && cur.when()) return; }
+  const t = TIPS.find(t => !seen[t.k] && t.when());
+  if (!t) { el.classList.add('hidden'); return; }
+  el.dataset.k = t.k; el.innerHTML = `<div>${t.text}</div><div class="tipb"><button class="btn small" data-a="tipok">Got it</button><button class="btn small" data-a="tipoff">No more tips</button></div>`;
+  el.classList.remove('hidden');
+}
+$('tip').addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b) return;
+  if (b.dataset.a === 'tipoff') markTip('off'); else markTip($('tip').dataset.k); $('tip').classList.add('hidden'); maybeTip(); });
+
+// ---------- Difficulty ----------
+const DIFF_KEY = 'dustwater-diff';
+function chosenDiff() { try { const d = localStorage.getItem(DIFF_KEY); return DIFFICULTY[d] ? d : 'normal'; } catch (e) { return 'normal'; } }
+function applyDifficulty() { applyDifficultyLevel(G.diff || 'normal'); }
+
 // ---------- Game flow ----------
 function newGame(withIntro) {
+  G.diff = chosenDiff(); applyDifficulty();
   G.P = { day: 1, slots: 3, parts: { scrap: 4, gear: 1, wire: 2, glass: 1, dynamite: 1, barrel: 0, coil: 0 }, robots: { roller: 2, scrapper: 3, driller: 0, boomer: 0, gatling: 0, sparky: 0 },
     panels: 3, cap: 40, charge: 10, weather: WEATHER[0], wrecks: {}, telegrams: [], lastReport: null };
   G.town = newTown(); G.night = 0; G.battle = null;
   if (withIntro) { G.screen = 'intro'; G.introT = 0; hideAll(); introui.classList.remove('hidden'); }
   else firstMorning();
 }
-function hideAll() { card.classList.add('hidden'); modal.classList.add('hidden'); introui.classList.add('hidden'); hud.innerHTML = ''; bar.innerHTML = ''; bar.style.display = 'none'; }
+function hideAll() { $('tip').classList.add('hidden'); card.classList.add('hidden'); modal.classList.add('hidden'); introui.classList.add('hidden'); hud.innerHTML = ''; bar.innerHTML = ''; bar.style.display = 'none'; }
 function firstMorning() {
   introui.classList.add('hidden'); G.screen = 'gazette'; G.tod = G.todTarget = 0.1;
   showGazette({ head: 'STRANGE NOISES FROM OLD MINE', deck: 'Blasting crew reports "a room full of iron men"; Sheriff unconcerned', body: [
@@ -35,8 +81,8 @@ function firstMorning() {
     'Old-timers recall the Consolidated Automata Company, which worked this claim with "clockwork men" before going bust in \'51. The company\'s instructions to its machines were, by all accounts, very simple.'],
     ad: 'CONSOLIDATED AUTOMATA CO. - "Our Men Never Sleep." (Company dissolved 1851.)', mood: 'Calm' }, 'Morning, Day 1', () => startDay());
 }
-function startDay() {
-  const P = G.P; P.slots = 3; G.screen = 'day'; G.todTarget = 0; G.battle = null; modal.classList.add('hidden'); bar.style.display = 'flex';
+function startDay(resumed) {
+  const P = G.P; if (!resumed) P.slots = 3; G.screen = 'day'; G.todTarget = 0; G.battle = null; modal.classList.add('hidden'); bar.style.display = 'flex';
   G.msg = P.day === 1 ? 'The sun is up and the panels are drinking it in. Scavenge parts, build robots, gather intel. At nightfall, send them down the roads to the Town Hall.' : `Day ${P.day}. ${P.weather.icon} ${P.weather.name}: your panels will make +${solarGain(P)} charge by nightfall.`;
   renderAll();
 }
@@ -209,7 +255,7 @@ card.addEventListener('click', e => {
 });
 
 // ---------- HUD + bar ----------
-function renderAll() { renderHUD(); renderBar(); if (G.cardKind) renderCard(); }
+function renderAll() { renderHUD(); renderBar(); if (G.cardKind) renderCard(); if (G.screen === 'day') saveGame(); maybeTip(); }
 function renderHUD() {
   const P = G.P, T = G.town; if (!P) return;
   const parts = PART_ORDER.filter(k => P.parts[k] > 0 || ['scrap', 'gear', 'wire', 'glass', 'dynamite'].includes(k)).map(k => `<span class="chip" title="${PARTS[k].name}"><b style="background:${PARTS[k].col}"></b>${P.parts[k]}</span>`).join('');
@@ -230,6 +276,7 @@ function renderBar() {
     h = `<div class="suns" title="Daylight left">${[0, 1, 2].map(i => `<span class="${i < P.slots ? '' : 'used'}">☀</span>`).join('')}</div>` + h;
     h += `<button class="btn" data-a="card" data-k="workshop">🔧 Workshop</button><button class="btn" data-a="card" data-k="scavenge">⛏️ Scavenge</button><button class="btn" data-a="card" data-k="tele">📡 Telegraph</button><button class="btn" data-a="card" data-k="scout">🔭 Scout</button><button class="btn" data-a="card" data-k="rail">🚂 Railroad</button><button class="btn red big" data-a="nightfall">🌙 Nightfall</button>`;
   } else if (G.screen === 'night') {
+    h = `<div class="msg">${G.msg}<br><small>Click a road near the mine, a building or the Hall to rally (⚡${RALLY.cost}).</small></div>`;
     h += `<button class="btn ${G.speed > 1 ? 'on' : ''}" data-a="speed">⏩ ×${G.speed}</button><button class="btn blue" data-a="recall">↩ Recall survivors</button>`;
   } else if (G.screen === 'plan') h += `<button class="btn" data-a="card" data-k="plan">Open attack plan</button>`;
   bar.innerHTML = h;
@@ -242,9 +289,29 @@ bar.addEventListener('click', e => {
 });
 
 // ---------- Modals: menu, how-to, gazette, end ----------
+// ---------- Rally: click the battlefield at night ----------
+cv.addEventListener('pointerdown', e => {
+  if (G.screen !== 'night' || !G.battle || G.battle.over) return;
+  const rc = cv.getBoundingClientRect(), x = (e.clientX - rc.left) * W / rc.width, y = (e.clientY - rc.top) * H / rc.height;
+  let cmd = null;
+  const b = BUILDINGS.find(o => Math.abs(x - o.x) < o.w / 2 + 6 && y < o.y + 8 && y > o.y - o.h - 12);
+  if (b) { if (G.town.bldg[b.key].down) return toast(`The ${BLDG.info[b.key].name} is already wrecked.`); cmd = { bldg: b.key }; }
+  else if (Math.hypot(x - HALL.x, y - HALL.y) < 90) cmd = { hall: true };
+  else if (x < RALLY.x + 40) { const l = LANES.map(L => Math.abs(L.at(L.sAtX(x).d).y - y)); const lane = l.indexOf(Math.min(...l)); if (l[lane] < 70) cmd = { lane }; }
+  if (!cmd) return;
+  const P = G.P; if (P.charge < RALLY.cost) return toast(`A rally order needs ⚡${RALLY.cost} charge.`);
+  const n = rally(G.battle, G.town, cmd);
+  if (!n) return toast(cmd.lane !== undefined ? 'No robots near the mine to send there.' : 'No robots on that side to send.');
+  P.charge -= RALLY.cost; SFX.whistle(); renderHUD();
+  toast(cmd.bldg ? `${n} robot${n === 1 ? '' : 's'} sent at the ${BLDG.info[cmd.bldg].name}` : cmd.hall ? `${n} robot${n === 1 ? '' : 's'} sent at the Town Hall` : `${n} robot${n === 1 ? '' : 's'} switched to ${LANES[cmd.lane].name}`);
+});
+
 function showMenu() {
   G.screen = 'menu'; hideAll(); G.tod = 1; modal.className = 'clear';
-  modal.innerHTML = `<div class="menu"><button class="btn big" data-a="play">▶ New Game</button><button class="btn" data-a="quick">Skip the intro</button><button class="btn" data-a="howto">How to play</button></div>`;
+  const sv = loadSave();
+  modal.innerHTML = `<div class="menu">${sv ? `<button class="btn big" data-a="continue">▶ Continue (Day ${sv.P.day})</button>` : ''}<button class="btn ${sv ? '' : 'big'}" data-a="play">${sv ? 'New Game' : '▶ New Game'}</button><button class="btn" data-a="quick">Skip the intro</button><button class="btn" data-a="howto">How to play</button>
+    <div class="diff">${Object.keys(DIFFICULTY).map(k => `<button class="btn small ${chosenDiff() === k ? 'on' : ''}" data-a="diff" data-k="${k}" title="${DIFFICULTY[k].desc}">${DIFFICULTY[k].name}</button>`).join('')}</div>
+    <div class="diffdesc">${DIFFICULTY[chosenDiff()].desc}${sv ? ' (for new games)' : ''}</div></div>`;
 }
 function showHowTo() {
   modal.className = '';
@@ -252,7 +319,7 @@ function showHowTo() {
   You are the old machines in the Dustwater mine. Your directive: clear the claim of obstructions. The obstruction is a town.
   <ul><li><b>Day:</b> you have 3 blocks of daylight (☀). Spend them scavenging parts, splicing the telegraph, or scouting a road. Building robots and power in the Workshop is free, if you have the parts.</li>
   <li><b>Sun = power.</b> Your solar panels charge the battery at nightfall. Every robot needs charge to wake. Cloudy days and dust storms mean weak nights.</li>
-  <li><b>Night:</b> assign robots to the three roads and release them. They fight their way to the Town Hall. Recall the survivors to save them for tomorrow.</li>
+  <li><b>Night:</b> assign robots to the three roads and release them. They fight their way to the Town Hall. Recall the survivors to save them for tomorrow. <b>Rally</b> (⚡${RALLY.cost} each): click a road near the mine to switch robots that haven't reached the first posts, or click a building or the Hall to retarget a side road.</li>
   <li><b>The town learns.</b> It remembers which roads you used and what you sent, and builds counters at dawn. Feint, switch roads, change your mix. Its carpenters can only put up two posts a day, and a wrecked post leaves rubble for three days, so press an advantage while it lasts.</li>
   <li><b>Information costs.</b> Towers built since dawn are hidden until you scout or attack. Telegrams reveal the Sheriff's plans, unless he knows you're listening.</li>
   <li><b>Salvage:</b> wrecked towers drop parts on the battlefield. A Gatling Nest gives you a Gatling Bot; a Tesla Coil gives you Sparky. Collect them the next day before the town does.</li>
@@ -270,6 +337,7 @@ function showGazette(gz, dateStr, cb) {
   G.gzCb = cb;
 }
 function victory() {
+  clearSave();
   G.todTarget = .2; renderHUD(); bar.innerHTML = ''; setTimeout(() => SFX.fanfare(), 1200);
   setTimeout(() => showGazette({ head: 'DUSTWATER ABANDONED', deck: `Town Hall falls on Night ${G.night + 1}; citizens board the eastbound train`, body: [
     'The last edition of this newspaper is being printed by hand on the platform. The Town Hall is a heap of bricks with a drill sticking out of it, and the machines have been seen calmly sweeping the main street.',
@@ -278,6 +346,7 @@ function victory() {
     ad: 'FOR SALE: one town, slightly used. No reasonable offer refused.', mood: 'Gone' }, 'Final Edition', () => showMenu()), 1600);
 }
 function defeat() {
+  clearSave();
   G.todTarget = 0; bar.innerHTML = ''; SFX.bugle();
   showGazette({ head: 'THE CAVALRY ARRIVES!', deck: 'Troopers drive the machines into the old mine and seal it with dynamite', body: [
     `After ${G.town.lastNight} nights of clanking terror, the 6:15 from Fort Bridger pulled in with forty troopers, two cannons and a great deal of confidence. By noon the mine entrance was a wall of rubble.`,
@@ -287,7 +356,9 @@ function defeat() {
 }
 modal.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a;
-  if (a === 'play') { modal.classList.add('hidden'); newGame(true); }
+  if (a === 'diff') { try { localStorage.setItem(DIFF_KEY, b.dataset.k); } catch (e) { } showMenu(); }
+  else if (a === 'continue') continueGame();
+  else if (a === 'play') { modal.classList.add('hidden'); newGame(true); }
   else if (a === 'quick') { modal.classList.add('hidden'); newGame(false); }
   else if (a === 'howto') showHowTo(); else if (a === 'back') showMenu();
   else if (a === 'gz') { const cb = G.gzCb; G.gzCb = null; modal.classList.add('hidden'); cb && cb(); }

@@ -6,6 +6,7 @@
 // endNight, tap, sabotage), change it here too.
 //
 // Usage: node sim/sim.js [games per strategy, default 200] [seed, default 1] [strategy names...]
+// Set DIFF=easy or DIFF=hard to play at another difficulty.
 const fs = require('fs'), path = require('path'), vm = require('vm');
 
 // ---------- load the game rules ----------
@@ -14,11 +15,12 @@ let SOURCES = null, OVERRIDES = {};
 function setOverrides(o) { OVERRIDES = o || {}; }
 function loadGame(seed) {
   const files = SOURCES || (SOURCES = ['art.js', 'data.js', 'town.js', 'battle.js'].map(f => fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8')));
-  const exportsList = 'newTown townDawn telegram gazette newBattle stepBattle LANES TOWERS ROBOTS ROBOT_ORDER SITES WEATHER SOLAR_PER_PANEL LAST_NIGHT RAIL BARRICADE TUNING BLDG BUILDINGS clamp'.split(' ');
+  const exportsList = 'newTown townDawn telegram gazette newBattle stepBattle LANES TOWERS ROBOTS ROBOT_ORDER SITES WEATHER SOLAR_PER_PANEL LAST_NIGHT RAIL BARRICADE TUNING BLDG BUILDINGS DIFFICULTY applyDifficultyLevel clamp'.split(' ');
   // Sound is a no-op here; every SFX.x() call just returns.
   const ctx = vm.createContext({ SFX: new Proxy({}, { get: () => () => { } }), console });
   vm.runInContext(`Math.random = (() => { let s = ${seed >>> 0 || 1}; return () => { s ^= s << 13; s >>>= 0; s ^= s >> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; })();`, ctx);
   const g = vm.runInContext(files.join('\n;\n') + `\n;({ ${exportsList.join(', ')}, rand: () => Math.random() })`, ctx);
+  if (process.env.DIFF) g.applyDifficultyLevel(process.env.DIFF); // DIFF=easy|normal|hard node sim/sim.js ...
   Object.keys(OVERRIDES).forEach(k => Object.assign(g[k], OVERRIDES[k]));
   return g;
 }

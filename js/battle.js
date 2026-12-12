@@ -43,6 +43,7 @@ function hurtRobot(B, r, dmg) {
 let shakeAmt = 0; function shake(n) { shakeAmt = Math.max(shakeAmt, n); }
 
 function stepFx(B, dt) {
+  if (B.flag) { B.flag.t -= dt; if (B.flag.t <= 0) B.flag = null; }
   B.fx.forEach(f => f.k += dt * 1.6); B.fx = B.fx.filter(f => f.k < 1);
   B.texts.forEach(t => { t.life -= dt; t.y -= 24 * dt; }); B.texts = B.texts.filter(t => t.life > 0);
 }
@@ -58,6 +59,11 @@ function stepBattle(B, T, dt) {
   B.robots.forEach(r => {
     if (r.dead) return; const d = ROBOTS[r.type], L = LANES[r.lane];
     r.hit = Math.max(0, r.hit - dt); r.cd -= dt;
+    if (r.switchTo !== undefined) { // crossing the desert to another road
+      const NL = LANES[r.switchTo], ns = NL.sAtX(r.x).d, p = NL.at(ns), dist = Math.hypot(p.x - r.x, p.y - r.y), step = d.speed * dt;
+      if (dist <= step) { r.lane = r.switchTo; r.s = ns; delete r.switchTo; } else { r.x += (p.x - r.x) / dist * step; r.y += (p.y - r.y) / dist * step; r.t += dt * d.speed / 40; }
+      return;
+    }
     if (!r.seenBy && r.x > 480) { r.seenBy = true; B.report.seen++; }
     const bar = r.off ? null : T.bars[r.lane];
     const atHall = Math.hypot(HALL.x - r.x, HALL.y - r.y) <= d.range + HALL.r;
@@ -125,6 +131,30 @@ function stepBattle(B, T, dt) {
   B.robots = B.robots.filter(r => !r.dead || false);
   if (!B.over && B.queues.every(q => !q.length) && B.robots.length === 0) B.over = true;
 }
+// Rally orders from the mine's steam whistle, mid-battle.
+// { lane }: robots still in the open desert by the mine (x < RALLY.x), and any still queued, cross over to that road.
+// { bldg }: that side road's robots go for this building instead. { hall: true }: side roads go for the Hall.
+// Returns how many robots took the order.
+function rally(B, T, cmd) {
+  let n = 0;
+  if (cmd.lane !== undefined) {
+    const to = cmd.lane, L = LANES[to];
+    B.robots.forEach(r => { if (r.dead || r.lane === to || r.x >= RALLY.x || r.off) return; r.switchTo = to; r.goal = ROBOTS[r.type].hallOnly ? null : B.targets[to]; n++;
+      B.report.laneCharge[r.lane] -= ROBOTS[r.type].charge; B.report.laneCharge[to] += ROBOTS[r.type].charge; });
+    B.queues.forEach((q, l) => { if (l === to || !q.length) return; q.forEach(t => { B.report.laneCharge[l] -= ROBOTS[t].charge; B.report.laneCharge[to] += ROBOTS[t].charge; }); n += q.length; B.queues[to].push(...q); B.queues[l] = []; });
+    const p = L.at(L.sAtX(RALLY.x - 60).d); B.flag = { x: p.x, y: p.y, t: 2.5 };
+  } else {
+    const lane = cmd.bldg ? T.bldg[cmd.bldg].lane : null;
+    [0, 2].forEach(l => { if (lane !== null && l !== lane) return; B.targets[l] = cmd.bldg || null; });
+    B.robots.forEach(r => { if (r.dead || ROBOTS[r.type].hallOnly) return; const rl = r.switchTo !== undefined ? r.switchTo : r.lane; if (rl === 1 || (lane !== null && rl !== lane)) return; r.goal = cmd.bldg || null; n++; });
+    const b = cmd.bldg ? BUILDINGS.find(o => o.key === cmd.bldg) : null; B.flag = b ? { x: b.x, y: b.y - b.h - 20, t: 2.5 } : { x: HALL.x, y: HALL.y - 120, t: 2.5 };
+  }
+  return n;
+}
+function drawFlag(c, f) {
+  c.globalAlpha = clamp(f.t, 0, 1); line(c, f.x, f.y, f.x, f.y - 46, 3, '#2b1a10');
+  poly(c, [[f.x, f.y - 46], [f.x + 28, f.y - 39], [f.x, f.y - 30]], '#d63a2f', 2.5); c.globalAlpha = 1;
+}
 function recallAll(B) { B.robots.forEach(r => { if (!r.dead) { B.returned[r.type] = (B.returned[r.type] || 0) + 1; r.dead = true; } }); B.robots = []; B.queues.forEach((q, i) => { q.forEach(t => B.returned[t] = (B.returned[t] || 0) + 1); B.queues[i] = []; }); B.over = true; }
 
 // What's left of a wrecked post: the town can't rebuild there until its crews clear it.
@@ -174,6 +204,7 @@ function drawWorld(c, G, t) {
       else if (s.kind === 'dyn') { const f = s.t / s.dur, x = lerp(s.x1, s.x2, f), y = lerp(s.y1, s.y2, f) - Math.sin(f * Math.PI) * 80; c.save(); c.translate(x, y); c.rotate(f * 12); rr(c, -4, -9, 8, 18, 2); ink(c, '#d63a2f', 2); c.restore(); circ(c, x + 3, y - 10, 3, '#ffd23f', 1); }
       else if (s.kind === 'ball') { const f = s.t / s.dur, x = lerp(s.x1, s.tgt.x, f), y = lerp(s.y1, s.tgt.y - 14, f) - Math.sin(f * Math.PI) * 30; circ(c, x, y, 7, '#2a2a2a', 2); }
     });
+    if (B.flag) drawFlag(c, B.flag);
     B.fx.forEach(f => { if (f.kind === 'boom') boomFx(c, f.x, f.y, f.k, f.big); else if (f.kind === 'pop') { c.globalAlpha = 1 - f.k; for (let i = 0; i < 6; i++) { const a = i * 1.05; circ(c, f.x + Math.cos(a) * f.k * 30, f.y + Math.sin(a) * f.k * 20 - f.k * 10, 4, i % 2 ? '#9aa1aa' : '#d4a72c', 1.5); } c.globalAlpha = 1; } else if (f.kind === 'spark') { c.globalAlpha = 1 - f.k; txt(c, '*', f.x, f.y, 24, '#ffe08a', null, 'center', 3); c.globalAlpha = 1; } });
   }
   // night tint
