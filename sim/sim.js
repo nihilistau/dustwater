@@ -9,14 +9,18 @@
 const fs = require('fs'), path = require('path'), vm = require('vm');
 
 // ---------- load the game rules ----------
-let SOURCES = null;
+let SOURCES = null, OVERRIDES = {};
+// Change balance numbers for this run without touching the game files: setOverrides({ TUNING: { hallRegen: 30 }, RAIL: { supplyCut: .75 } }).
+function setOverrides(o) { OVERRIDES = o || {}; }
 function loadGame(seed) {
   const files = SOURCES || (SOURCES = ['art.js', 'data.js', 'town.js', 'battle.js'].map(f => fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8')));
-  const exportsList = 'newTown townDawn telegram gazette newBattle stepBattle LANES TOWERS ROBOTS ROBOT_ORDER SITES WEATHER SOLAR_PER_PANEL LAST_NIGHT RAIL BARRICADE clamp'.split(' ');
+  const exportsList = 'newTown townDawn telegram gazette newBattle stepBattle LANES TOWERS ROBOTS ROBOT_ORDER SITES WEATHER SOLAR_PER_PANEL LAST_NIGHT RAIL BARRICADE TUNING clamp'.split(' ');
   // Sound is a no-op here; every SFX.x() call just returns.
   const ctx = vm.createContext({ SFX: new Proxy({}, { get: () => () => { } }), console });
   vm.runInContext(`Math.random = (() => { let s = ${seed >>> 0 || 1}; return () => { s ^= s << 13; s >>>= 0; s ^= s >> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; })();`, ctx);
-  return vm.runInContext(files.join('\n;\n') + `\n;({ ${exportsList.join(', ')}, rand: () => Math.random() })`, ctx);
+  const g = vm.runInContext(files.join('\n;\n') + `\n;({ ${exportsList.join(', ')}, rand: () => Math.random() })`, ctx);
+  Object.keys(OVERRIDES).forEach(k => Object.assign(g[k], OVERRIDES[k]));
+  return g;
 }
 
 // ---------- a player bot ----------
@@ -52,7 +56,7 @@ function playGame(g, opts) {
     pay(RAIL[kind].cost);
     const caught = R() < Math.min(RAIL.guardMax, RAIL.guardStep * T.railJobs); T.railJobs++;
     if (caught) { const k = cheapest(); if (k) P.robots[k]--; T.paranoia = g.clamp(T.paranoia + 6, 0, 100); T.news.push('foiled'); st.ambushes++; return; }
-    if (kind === 'trestle') { T.lastNight++; T.repairs += RAIL.repairCost; T.paranoia = g.clamp(T.paranoia + 10, 0, 100); T.news.push('trestle'); st.trestles++; return; }
+    if (kind === 'trestle') { T.lastNight++; T.lineCut = true; T.paranoia = g.clamp(T.paranoia + 10, 0, 100); T.news.push('trestle'); st.trestles++; return; }
     const got = {};
     if (T.shipment) { Object.assign(got, RAIL.denverLoot); if (R() < RAIL.barrelChance) got.barrel = 1; T.shipment = null; T.news.push('derail'); T.paranoia = g.clamp(T.paranoia + 15, 0, 100); st.derailCrates++; }
     else { RAIL.freight.forEach(([k, a, b]) => { const n = a + Math.floor(R() * (b - a + 1)); if (n) got[k] = n; }); T.news.push('freight'); T.paranoia = g.clamp(T.paranoia + 8, 0, 100); st.derailFreight++; }
@@ -61,10 +65,14 @@ function playGame(g, opts) {
 
   function day() {
     let slots = 3;
-    if (opts.derail && slots && P.parts.scrap >= 1) { slots--; const text = tap();
+    // Denver crates are only ordered when the town is scared, so only bother splicing the line once the town is Nervous (the HUD shows this).
+    if (opts.derail && slots && P.parts.scrap >= 1 && T.paranoia >= 40) { slots--; const text = tap();
       if (/DENVER/.test(text) && slots && P.parts.dynamite >= 1) { slots--; sabotage('derail'); } }
     const delayed = T.lastNight - g.LAST_NIGHT;
-    if (opts.trestle && slots && delayed < RAIL.maxDelay && P.parts.dynamite >= 2 && (opts.trestle === 'asap' || night >= T.lastNight - 3)) { slots--; sabotage('trestle'); }
+    // 'prestrike': blow the line the day before the battery fills, so the town is short of money on the night of the big attack.
+    const gain = Math.round(P.panels * g.SOLAR_PER_PANEL * .85), full = P.cap * .95;
+    const when = opts.trestle === 'asap' || (opts.trestle === 'late' && night >= T.lastNight - 3) || (opts.trestle === 'prestrike' && P.charge + gain < full && P.charge + 2 * gain >= full);
+    if (opts.trestle && slots && delayed < RAIL.maxDelay && P.parts.dynamite >= 2 && when) { slots--; sabotage('trestle'); }
     // Scavenging: the battlefield when there's salvage, otherwise the Deep Mine (the town never notices),
     // with a quiet Junkyard trip only when glass or scrap runs short (opts.scav = 'junk' always uses the Junkyard).
     while (slots-- > 0) {
@@ -138,8 +146,9 @@ const STRATEGIES = {
   best: BEST,
   'best+trestle-late': { ...BEST, trestle: 'late' },
   'best+trestle-asap': { ...BEST, trestle: 'asap' },
+  'best+trestle-prestrike': { ...BEST, trestle: 'prestrike' },
   'best+derail': { ...BEST, derail: true },
-  'best+both': { ...BEST, trestle: 'late', derail: true },
+  'best+both': { ...BEST, trestle: 'prestrike', derail: true },
 };
 if (require.main === module) {
   const n = +process.argv[2] || 200, seed = +process.argv[3] || 1, names = process.argv.slice(4).length ? process.argv.slice(4) : Object.keys(STRATEGIES);
@@ -155,4 +164,4 @@ if (require.main === module) {
     console.log(row.map((v, i) => String(v).padEnd(cols[i][1])).join(' '));
   });
 }
-module.exports = { loadGame, playGame, STRATEGIES };
+module.exports = { loadGame, playGame, setOverrides, STRATEGIES, BEST };

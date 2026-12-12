@@ -4,7 +4,7 @@ function pick(a, r) { return a[Math.floor((r || Math.random)() * a.length)]; }
 function newTown() {
   const T = { hallMax: 1800, hallHp: 1800, deputies: 3, budget: 0, towers: [], bars: [null, null, null], paranoia: 8, threat: [0, 0, 0], comp: { swarm: 0, armor: 0, boom: 0, ranged: 0 },
     knowsTap: false, taps: 0, builds: [], belief: 1, nextId: 1, pop: 212,
-    denverOrders: 0, shipment: null, lastNight: LAST_NIGHT, railJobs: 0, repairs: 0, news: [] };
+    denverOrders: 0, shipment: null, lastNight: LAST_NIGHT, railJobs: 0, lineCut: false, deputiesLost: 0, news: [] };
   addTower(T, 1, 1, 'rifle', true); addTower(T, 0, 2, 'rifle', true); addTower(T, 2, 3, 'rifle', true);
   return T;
 }
@@ -24,16 +24,20 @@ function townDawn(T, night, report, weather) {
   Object.keys(T.comp).forEach(k => T.comp[k] = T.comp[k] * .5 + (report.comp[k] || 0));
   T.belief = T.threat.indexOf(Math.max(...T.threat));
   // 2. mood
-  T.paranoia = clamp(T.paranoia + report.hallDmg / 30 + report.seen * .5 + report.towersLost * 4 - (report.seen === 0 ? 8 : 0), 0, 100);
+  T.paranoia = clamp(T.paranoia + report.hallDmg * TUNING.hallDmgParanoia + report.seen * .5 + report.towersLost * 4 - (report.seen === 0 ? 8 : 0), 0, 100);
   // 3. money: the boomtown keeps booming
-  let budget = 70 + 26 * night + Math.floor(T.paranoia / 3) + (weather && weather.townBonus || 0) + T.budget - T.repairs;
-  T.repairs = 0;
+  let budget = TUNING.budgetBase + TUNING.budgetPerNight * night + Math.floor(T.paranoia * TUNING.paranoiaBudget) + (weather && weather.townBonus || 0) + T.budget;
+  const cut = T.lineCut; T.lineCut = false;
+  if (cut) budget = Math.floor(budget * (1 - RAIL.supplyCut)); // no supplies came in on the cut line
   // Denver crates come by rail: ordered at one dawn, they arrive the next, unless the train is derailed in between.
   if (T.shipment && T.shipment.due <= night) { budget += RAIL.crates; T.shipment = null; T.builds.push({ note: 'crates' }); T.news.push('crates'); }
   if (!T.shipment && ((T.paranoia > 60 && T.denverOrders === 0) || (T.paranoia > 80 && T.denverOrders === 1 && night >= 6))) {
     T.denverOrders++; T.shipment = { due: night + 1 }; T.builds.push({ note: 'denver' });
   }
-  T.hallHp = Math.min(T.hallMax, T.hallHp + 60); T.vet = 1 + .06 * night; T.deputies = 3 + Math.floor(night / 2);
+  T.hallHp = Math.min(T.hallMax, T.hallHp + TUNING.hallRegen); T.vet = 1 + TUNING.vetPerNight * night; T.deputies = TUNING.deputiesBase + Math.floor(night / TUNING.deputiesEvery);
+  // deputies come in by rail: a cut line keeps them away
+  if (cut && RAIL.deputyCut === 'forever') T.deputiesLost++;
+  T.deputies = Math.max(1, T.deputies - T.deputiesLost - (cut && RAIL.deputyCut === 'night' ? 1 : 0));
   T.towers.forEach(t => { t.hp = t.max; });
   T.bars.forEach(b => { if (b) b.hp = b.max; });
   T.pop += 6 + Math.floor(Math.random() * 10);
@@ -65,7 +69,7 @@ function townDawn(T, night, report, weather) {
     if (budget >= 50 && T.hallMax < 3000) { T.hallMax += 40; T.hallHp += 40; budget -= 50; T.builds.push({ note: 'hall' }); continue; }
     break;
   }
-  T.budget = Math.max(0, Math.min(budget, 120));
+  T.budget = Math.max(0, Math.min(budget, TUNING.budgetCarry));
 }
 
 // ---------- Telegraph intercepts ----------
@@ -117,7 +121,7 @@ function gazette(T, night, report, P) {
   body.push(moodLine);
   if (T.knowsTap) body.push('The telegraph office warns that the line "makes funny noises" and that messages "may not be private." The Sheriff says he has "a plan for that."');
   const RAIL_NEWS = {
-    trestle: 'The Fort Bridger line was blown apart at Coyote Trestle yesterday. Repair crews say the Cavalry will be a day late. The Mayor says the Cavalry "was always going to be a day late."',
+    trestle: 'The Fort Bridger line was blown apart at Coyote Trestle yesterday. Repair crews say the Cavalry will be a day late, and so will the lumber, the cartridges, the payroll and the new deputy from Laramie. The Mayor says the Cavalry "was always going to be a day late."',
     derail: 'The Denver train was derailed in the cutting below the old mine. Its crates, said to contain "modern defensive apparatus," were found open and empty. Sheriff Colt is "very upset about the crates."',
     freight: 'A freight train was derailed below the mine. Nothing of value was taken but a crate of bolts and the engineer\'s lunch. The railroad is sending a strongly worded letter.',
     foiled: 'Deputies guarding the railroad drove off a machine carrying dynamite. The rail guard will be doubled, and the deputies would like a raise.',

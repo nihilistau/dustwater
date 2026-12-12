@@ -14,18 +14,17 @@ The core pillars came out of the original brainstorm:
 - Feints work because memory decays by half each night.
 
 ## Balance (see sim/README.md)
-- `node sim/sim.js` plays the real town AI and battle code with scripted bots. Results from 12 Dec 2026, 300 games each:
-  - Naive: 0%. "Bank it": 0%. The best bot found (bank, finish off a hurt Hall, Tumbleweed-heavy): ~2%.
-  - The old figure ("bank it" wins ~35%) came from an earlier bot that wasn't saved, and no bot tried here comes close.
-- Every win comes from the first big wave around Night 4–5. After that the town outbuilds the bot, so the Cavalry deadline rarely decides anything.
-- A human using feints, recall, salvage and scouting should do better than the bots, but the curve looks too steep.
-- Key knobs: Hall 1800 HP and armour ×0.7 (`B.hallArmor`), deputies `3 + night/2` firing from the Hall (range 230), `SOLAR_PER_PANEL = 4`, Hall regen 60/day, town budget `70 + 26·night + paranoia/3`.
+- `node sim/sim.js` plays the real town AI and battle code with scripted bots. The town's numbers live in `TUNING` (js/data.js).
+- After the 12 Dec 2026 tuning pass (300 games each): naive 0%, "bank it" 4%, best bot 19%, best bot with well-timed rail sabotage 24–32% (two seeds). Before it, every bot won 0–4%.
+- **The deputies firing from the Hall are the biggest lever on difficulty by far.** Now `3 + night/4` (was `night/2`). Budget, Hall repair and panic spending barely move the win rate.
+- Most wins still come from the first big wave around Night 4–5. The bots don't feint, recall or scout, and they see every tower, so a human's curve will differ.
+- Other knobs: Hall 1800 HP and armour ×0.7 (`B.hallArmor`), deputy range 230, `SOLAR_PER_PANEL = 4`, Hall regen 60/day, town budget `70 + 26·night + paranoia/3`.
 
 ## Rail sabotage (RAIL in js/data.js, sabotage() in js/main.js)
-- A day action: ☀ plus dynamite. **Trestle** (2 dynamite): `T.lastNight` +1, max +3; the town pays 25 for repairs at the next dawn. **Derail** (1 dynamite): seizes the Denver crates if a shipment is in transit (4 scrap, 2 gears, 2 dynamite, 40% chance of a Gatling barrel); otherwise ordinary freight (a few scrap, wire, gears).
+- A day action: ☀ plus dynamite. **Trestle** (2 dynamite): `T.lastNight` +1, max +3. Tomorrow's train can't get through, so at the next dawn the town has one deputy fewer for that night and 50% less budget (`RAIL.supplyCut`, `RAIL.deputyCut`). **Derail** (1 dynamite): seizes the Denver crates if a shipment is in transit (4 scrap, 2 gears, 2 dynamite, 40% chance of a Gatling barrel); otherwise ordinary freight (a few scrap, wire, gears).
 - Denver crates now travel by rail. The town orders them at dawn when paranoia > 60 (and a second time above 80, from Night 6), and they arrive at the next dawn (+70 budget). That leaves one day to derail them. The telegraph reports the order; a town that knows you're tapping may send a fake one as bait.
 - Rail guard: ambush chance = 15% x jobs so far (max 60%). An ambush wastes the dynamite and costs your cheapest robot.
-- Simulated (sim/README.md): delaying the Cavalry doesn't help, because the bots have lost the arms race well before the deadline. Derailing seizes about a third of shipments, but the daily telegraph splicing costs more scavenging than it gains.
+- Simulated (sim/README.md): the delay itself rarely matters, but the lost deputy does. Blowing the trestle the day before a big attack is worth about +5 to +12 points of win rate; blowing it at random is worth nothing. Derailing is roughly neutral on its own and adds a few points alongside the trestle.
 
 ## Sound (js/audio.js)
 - Everything is synthesised; there are no audio files. The context starts on the first click or key press (browser rule).

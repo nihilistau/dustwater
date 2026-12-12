@@ -112,9 +112,9 @@ function sabotage(kind) {
     G.msg = `Deputies were waiting by the tracks. ${k ? `Your ${ROBOTS[k].name} was shot before it could light the fuse.` : 'The charge was found and thrown in the creek.'} The dynamite is gone.`;
     toast('Ambushed by the rail guard!');
   } else if (kind === 'trestle') {
-    T.lastNight++; T.repairs += RAIL.repairCost; T.paranoia = clamp(T.paranoia + 10, 0, 100); T.news.push('trestle');
+    T.lastNight++; T.lineCut = true; T.paranoia = clamp(T.paranoia + 10, 0, 100); T.news.push('trestle');
     G.railFx = { x: R.x, t0: G.t }; SFX.trestle(); shake(5);
-    G.msg = `Coyote Trestle goes up in a ball of fire and splinters. The Fort Bridger line is cut: the Cavalry will be a night late (now due after Night ${T.lastNight}).`;
+    G.msg = `Coyote Trestle goes up in a ball of fire and splinters. The Fort Bridger line is cut: the Cavalry will be a night late (now due after Night ${T.lastNight}), and tomorrow's train won't bring the town its supplies or a new deputy.`;
     toast('Cavalry delayed by a night!');
   } else {
     const got = {}, denver = !!T.shipment;
@@ -173,7 +173,7 @@ function renderCard() {
   } else if (k === 'rail') {
     const odds = Math.round(railOdds(T) * 100), delayed = T.lastNight - LAST_NIGHT, k1 = RAIL.trestle, k2 = RAIL.derail;
     h += `<h2>The Railroad</h2><div class="sub">The Fort Bridger line runs past the mine, and every train that reaches Dustwater helps the town. Each job takes ☀ and dynamite. Rail guard: ~${odds}% chance of an ambush, rising every time. An ambush costs your cheapest robot.</div>`;
-    h += `<div class="row"><div class="grow"><div class="name">${k1.name}</div><div class="desc">Cut the line and the Cavalry arrives a night later. Repairs eat into the town's budget. Delayed ${delayed}/${RAIL.maxDelay} so far; the Cavalry is due after Night ${T.lastNight}.</div>${chips(k1.cost, P.parts)}</div><button class="btn small" data-a="rail" data-k="trestle" ${P.slots < 1 || !canAfford(k1.cost, P.parts) || delayed >= RAIL.maxDelay ? 'disabled' : ''}>Blow it ☀</button></div>`;
+    h += `<div class="row"><div class="grow"><div class="name">${k1.name}</div><div class="desc">Cut the line and the Cavalry arrives a night later. Tomorrow's train can't get through either, so the town is one deputy short tomorrow night and gets ${Math.round(RAIL.supplyCut * 100)}% less money at dawn. Best done the day before a big attack. Delayed ${delayed}/${RAIL.maxDelay} so far; the Cavalry is due after Night ${T.lastNight}.</div>${chips(k1.cost, P.parts)}</div><button class="btn small" data-a="rail" data-k="trestle" ${P.slots < 1 || !canAfford(k1.cost, P.parts) || delayed >= RAIL.maxDelay ? 'disabled' : ''}>Blow it ☀</button></div>`;
     h += `<div class="row"><div class="grow"><div class="name">${k2.name}</div><div class="desc">If it's carrying crates from Denver for the town, they're yours and the town never sees them. If not, it's ordinary freight and a few parts. The telegraph may tell you which.</div>${chips(k2.cost, P.parts)}</div><button class="btn small" data-a="rail" data-k="derail" ${P.slots < 1 || !canAfford(k2.cost, P.parts) ? 'disabled' : ''}>Derail it ☀</button></div>`;
   } else if (k === 'scout') {
     const r = cheapestRobot(P);

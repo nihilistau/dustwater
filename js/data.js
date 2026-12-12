@@ -42,11 +42,23 @@ const WEATHER = [
 ];
 const SOLAR_PER_PANEL = 4, LAST_NIGHT = 12;
 
+// The town's growth curve. sim/sim.js tunes against these; see sim/README.md.
+const TUNING = {
+  budgetBase: 70, budgetPerNight: 26, // dawn budget = base + perNight x night + paranoia x paranoiaBudget (+ carry-over)
+  paranoiaBudget: 1 / 3, budgetCarry: 120,
+  hallRegen: 60, // Town Hall HP repaired every dawn
+  hallDmgParanoia: 1 / 30, // paranoia gained per point of Hall damage
+  vetPerNight: .06, // new towers get this much extra HP per night
+  deputiesBase: 3, deputiesEvery: 4 // deputies firing from the Hall: base + night / every. The biggest lever on difficulty by far.
+};
+
 // Rail sabotage. Every job raises the guard: ambush chance = guardStep x jobs so far (capped).
 const RAIL = {
   trestle: { name: 'Blow the Coyote Trestle', cost: { dynamite: 2 }, x: 1000 },
   derail: { name: 'Derail the next train', cost: { dynamite: 1 }, x: 430 },
-  maxDelay: 3, repairCost: 25, guardStep: .15, guardMax: .6,
+  maxDelay: 3, supplyCut: .5, // a cut line costs the town this share of its next dawn's budget
+  deputyCut: 'night', // and its deputies: 'night' = one fewer for the next night, 'forever' = one fewer for good, 'none'
+  guardStep: .15, guardMax: .6,
   crates: 70, // what a Denver shipment adds to the town's budget if it arrives
   freight: [['scrap', 1, 3], ['wire', 0, 2], ['gear', 0, 1]],
   denverLoot: { scrap: 4, gear: 2, dynamite: 2 }, barrelChance: .4
