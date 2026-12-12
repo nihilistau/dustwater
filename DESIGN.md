@@ -21,6 +21,14 @@ The core pillars came out of the original brainstorm:
 - The bots don't feint, recall or scout, and they see every tower, so a human's curve will differ.
 - Other knobs: Hall 1800 HP and armour ×0.7 (`B.hallArmor`), deputy range 230, `SOLAR_PER_PANEL = 4`, Hall regen 30/day, town budget `70 + 26·night + paranoia/3`.
 
+## Town buildings (BLDG in js/data.js, BUILDINGS in js/art.js)
+- Six buildings, three per side road: Saloon, Bank, Store (North Ridge); Hotel, Sheriff's Office, Smithy (Dry Creek). 320 HP each. State lives in `T.bldg[key]` (`down`, `repairing`).
+- The attack plan picks a target per side road (`G.targets`, default the first standing building; "Hall" walks past). Robots leave the road at x≈1010 (`L.branchS`, after the barricade), walk straight to the building, wreck it, then walk on to the Hall. They still stop to fight towers in range. Tumbleweeds ignore buildings. Boomers sent at buildings do double blast damage to them; Boomers on the way to the Hall don't touch them.
+- A collapse takes `BLDG.hallHit` (120) straight off the Hall (no armour) and can win the game.
+- While down, a perk is off at each dawn: Saloon, fear rises half as fast; Bank, -25% budget; Store, no barricades; Hotel, one fewer crew; Sheriff, one fewer deputy; Smithy, no upgrades.
+- Repair: at dawn the town starts rebuilding one building (priority Sheriff, Hotel, Bank, Smithy, Store, Saloon) for one crew and 40 budget. It stands again the next dawn, and the Hall gets its 120 back. So a wrecked building costs the town at least one night of its perk and one tower build.
+- Simulated: a whole wave sent at a building does about as well as one sent at the Hall. A small squad split off to raid a building does very badly: the side road's posts stop it, and the main wave misses its tanks. Hitting buildings is an option, not the new best play.
+
 ## Rail sabotage (RAIL in js/data.js, sabotage() in js/main.js)
 - A day action: ☀ plus dynamite. **Trestle** (2 dynamite): `T.lastNight` +1, max +3. Tomorrow's train can't get through, so at the next dawn the town has one deputy fewer for that night and 50% less budget (`RAIL.supplyCut`, `RAIL.deputyCut`). **Derail** (1 dynamite): seizes the Denver crates if a shipment is in transit (4 scrap, 2 gears, 2 dynamite, 40% chance of a Gatling barrel); otherwise ordinary freight (a few scrap, wire, gears).
 - Denver crates now travel by rail. The town orders them at dawn when paranoia > 60 (and a second time above 80, from Night 6), and they arrive at the next dawn (+70 budget). That leaves one day to derail them. The telegraph reports the order; a town that knows you're tapping may send a fake one as bait.
@@ -34,7 +42,7 @@ The core pillars came out of the original brainstorm:
 - Story beats: dawn bell on each Gazette, coyote howl at nightfall, the mine's steam whistle at launch, a banjo lick for victory, the cavalry bugle for defeat.
 
 ## Ideas not built yet
-- Mid-wave rally flags, or splitting a wave between roads while it's live.
+- Mid-wave rally flags, or re-targeting a wave between buildings while it's live.
 - Weather forecasts (scouting the sky), and the town stealing sunlight with its own panels once it has Tesla tech.
 - Robot modular assembly (chassis / legs / tool / cell) instead of fixed blueprints.
 - Persistent unlocks between runs ("the mine remembers").

@@ -14,7 +14,7 @@ let SOURCES = null, OVERRIDES = {};
 function setOverrides(o) { OVERRIDES = o || {}; }
 function loadGame(seed) {
   const files = SOURCES || (SOURCES = ['art.js', 'data.js', 'town.js', 'battle.js'].map(f => fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8')));
-  const exportsList = 'newTown townDawn telegram gazette newBattle stepBattle LANES TOWERS ROBOTS ROBOT_ORDER SITES WEATHER SOLAR_PER_PANEL LAST_NIGHT RAIL BARRICADE TUNING clamp'.split(' ');
+  const exportsList = 'newTown townDawn telegram gazette newBattle stepBattle LANES TOWERS ROBOTS ROBOT_ORDER SITES WEATHER SOLAR_PER_PANEL LAST_NIGHT RAIL BARRICADE TUNING BLDG BUILDINGS clamp'.split(' ');
   // Sound is a no-op here; every SFX.x() call just returns.
   const ctx = vm.createContext({ SFX: new Proxy({}, { get: () => () => { } }), console });
   vm.runInContext(`Math.random = (() => { let s = ${seed >>> 0 || 1}; return () => { s ^= s << 13; s >>>= 0; s ^= s >> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; })();`, ctx);
@@ -32,7 +32,7 @@ function playGame(g, opts) {
   const P = { day: 1, parts: { scrap: 4, gear: 1, wire: 2, glass: 1, dynamite: 1, barrel: 0, coil: 0 }, robots: { roller: 2, scrapper: 3, driller: 0, boomer: 0, gatling: 0, sparky: 0 },
     panels: 3, cap: 40, charge: 10, weather: WEATHER[0], wrecks: {} };
   const T = g.newTown(); let night = 0;
-  const st = { hallDmg: 0, lowestHall: 1, trestles: 0, derailCrates: 0, derailFreight: 0, ambushes: 0, cratesArrived: 0, taps: 0, launches: 0 };
+  const st = { hallDmg: 0, lowestHall: 1, trestles: 0, derailCrates: 0, derailFreight: 0, ambushes: 0, cratesArrived: 0, taps: 0, launches: 0, bldgLost: 0 };
   const can = c => Object.keys(c).every(k => (P.parts[k] || 0) >= c[k]), pay = c => Object.keys(c).forEach(k => P.parts[k] -= c[k]);
   const cheapest = () => ['roller', 'scrapper', 'boomer', 'driller', 'gatling', 'sparky'].find(k => P.robots[k] > 0);
   const roll = () => { const tot = WEATHER.reduce((a, w) => a + w.w, 0); let r = R() * tot; for (const w of WEATHER) if ((r -= w.w) < 0) return w; return WEATHER[0]; };
@@ -106,15 +106,31 @@ function playGame(g, opts) {
     const score = [0, 1, 2].map(l => T.towers.filter(t => t.lane === l).reduce((a, t) => a + mult(t.type) * t.hp * TOWERS[t.type].dmg / TOWERS[t.type].rate / 100, 0) + (T.bars[l] ? T.bars[l].hp / 4 : 0));
     return score.indexOf(Math.min(...score));
   }
+  // opts.bldg: send a side road's robots at a building ('perk': the most valuable one standing, by the town's own repair order;
+  // 'near': the first one on the road). Otherwise side roads go to the Hall. opts.sides: prefer a side road when it's no
+  // more than this much stronger than the weakest road.
+  function targets(lane) {
+    const t = [null, null, null]; if (!opts.bldg || lane === 1) return t;
+    const up = g.BUILDINGS.filter(b => b.lane === lane && !T.bldg[b.key].down).map(b => b.key);
+    t[lane] = opts.bldg === 'near' ? up[0] || null : g.BLDG.repairOrder.find(k => up.includes(k)) || null; return t;
+  }
   function nightPlan() {
     const plan = [{}, {}, {}];
     const last = night + 1 >= T.lastNight;
     // Bank until the battery is (nearly) full, unless the Hall is already badly hurt: then finish it off.
     const finish = opts.finish !== false && T.hallHp < T.hallMax * .5 && P.charge >= 25;
     if (opts.bank && P.charge < P.cap * .95 && !last && !finish) return plan;
-    const lane = weakestLane(); let charge = P.charge;
+    const lane = weakestLane(); plan.lane = lane; let charge = P.charge;
+    // opts.split: a squad of Drillers and Boomers (up to a third of the charge) goes at a building on a side road
+    // while the rest of the wave takes the weakest road.
+    if (opts.split) {
+      const side = lane === 0 ? 2 : lane === 2 ? 0 : [0, 2][night % 2], up = g.BLDG.repairOrder.filter(k => !T.bldg[k].down && g.BUILDINGS.find(b => b.key === k).lane === side);
+      if (up.length) { let squad = P.charge / 3; plan.squad = { lane: side, key: up[0] };
+        ['driller', 'boomer'].forEach(k => { while ((plan[side][k] || 0) < P.robots[k] && squad >= ROBOTS[k].charge) { plan[side][k] = (plan[side][k] || 0) + 1; squad -= ROBOTS[k].charge; charge -= ROBOTS[k].charge; } }); }
+    }
+    const squadOf = k => plan.squad && plan.squad.lane !== lane ? (plan[plan.squad.lane][k] || 0) : 0;
     ['gatling', 'sparky', 'driller', 'boomer', 'scrapper', 'roller'].forEach(k => {
-      while ((plan[lane][k] || 0) < P.robots[k] && charge >= ROBOTS[k].charge) { plan[lane][k] = (plan[lane][k] || 0) + 1; charge -= ROBOTS[k].charge; }
+      while ((plan[lane][k] || 0) + squadOf(k) < P.robots[k] && charge >= ROBOTS[k].charge) { plan[lane][k] = (plan[lane][k] || 0) + 1; charge -= ROBOTS[k].charge; }
     });
     return plan;
   }
@@ -127,12 +143,13 @@ function playGame(g, opts) {
     const plan = nightPlan(); let cost = 0;
     for (let l = 0; l < 3; l++) Object.keys(plan[l]).forEach(k => { cost += plan[l][k] * ROBOTS[k].charge; P.robots[k] -= plan[l][k]; });
     P.charge -= cost; if (cost) st.launches++;
-    const B = g.newBattle(plan, T);
+    const tg = targets(plan.lane); if (plan.squad) tg[plan.squad.lane] = plan.squad.key;
+    const B = g.newBattle(plan, T, tg);
     for (let i = 0; i < 20 * 300 && !B.over; i++) g.stepBattle(B, T, .05);
     // endNight
     B.robots.forEach(r => { if (!r.dead) B.returned[r.type] = (B.returned[r.type] || 0) + 1; });
     Object.keys(B.returned).forEach(k => P.robots[k] += B.returned[k]);
-    P.wrecks = B.wrecks; st.hallDmg += B.report.hallDmg; st.lowestHall = Math.min(st.lowestHall, T.hallHp / T.hallMax);
+    P.wrecks = B.wrecks; st.hallDmg += B.report.hallDmg; st.bldgLost += B.report.bldgLost.length; st.lowestHall = Math.min(st.lowestHall, T.hallHp / T.hallMax);
     if (B.won) return { won: true, night: night + 1, ...st, delay: T.lastNight - g.LAST_NIGHT };
     night++;
     if (night >= T.lastNight) return { won: false, night, ...st, delay: T.lastNight - g.LAST_NIGHT };
@@ -159,18 +176,22 @@ const STRATEGIES = {
   'best+trestle-prestrike': { ...BEST, trestle: 'prestrike' },
   'best+derail': { ...BEST, derail: true },
   'best+both': { ...BEST, trestle: 'prestrike', derail: true },
+  'best+bldg': { ...BEST, bldg: 'perk' },
+  'best+bldg-near': { ...BEST, bldg: 'near' },
+  'best+bldg+trestle': { ...BEST, bldg: 'perk', trestle: 'prestrike' },
+  'best+split': { ...BEST, split: true },
 };
 if (require.main === module) {
   const n = +process.argv[2] || 200, seed = +process.argv[3] || 1, names = process.argv.slice(4).length ? process.argv.slice(4) : Object.keys(STRATEGIES);
   const pct = x => (100 * x).toFixed(0).padStart(3) + '%', avg = (a, f) => a.length ? (a.reduce((s, r) => s + f(r), 0) / a.length) : 0;
   console.log(`${n} games per strategy, seed ${seed}\n`);
-  const cols = [['strategy', 23], ['wins', 6], ['±', 5], ['win night', 10], ['late wins', 10], ['hall dmg', 9], ['lowest hall', 12], ['delay', 6], ['crates seized', 14], ['freight', 8], ['ambushes', 9], ['crates arrived', 14]];
+  const cols = [['strategy', 23], ['wins', 6], ['±', 5], ['win night', 10], ['late wins', 10], ['hall dmg', 9], ['lowest hall', 12], ['delay', 6], ['crates seized', 14], ['freight', 8], ['ambushes', 9], ['crates arrived', 14], ['bldgs', 6]];
   console.log(cols.map(([h, w]) => h.padEnd(w)).join(' ')); // late wins: share of wins after Night 5
   names.forEach(name => {
     const res = []; for (let i = 0; i < n; i++) res.push(playGame(loadGame(seed * 100003 + i), STRATEGIES[name]));
     const wins = res.filter(r => r.won), p = wins.length / n, se = Math.sqrt(p * (1 - p) / n) * 1.96; // 95% margin
     const row = [name, pct(p), pct(se), wins.length ? avg(wins, r => r.night).toFixed(1) : '-', wins.length ? pct(wins.filter(r => r.night > 5).length / wins.length) : '-', avg(res, r => r.hallDmg).toFixed(0), pct(avg(res, r => r.lowestHall)),
-      avg(res, r => r.delay).toFixed(1), avg(res, r => r.derailCrates).toFixed(2), avg(res, r => r.derailFreight).toFixed(1), avg(res, r => r.ambushes).toFixed(1), avg(res, r => r.cratesArrived).toFixed(2)];
+      avg(res, r => r.delay).toFixed(1), avg(res, r => r.derailCrates).toFixed(2), avg(res, r => r.derailFreight).toFixed(1), avg(res, r => r.ambushes).toFixed(1), avg(res, r => r.cratesArrived).toFixed(2), avg(res, r => r.bldgLost).toFixed(1)];
     console.log(row.map((v, i) => String(v).padEnd(cols[i][1])).join(' '));
   });
 }

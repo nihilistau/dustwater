@@ -127,8 +127,8 @@ function drawSolar(c, n, charge, cap, tod, t) {
 // ---------- Town buildings (static) ----------
 const HALL = { x: 1168, y: 395, r: 60 };
 const BUILDINGS = [
-  { x: 1040, y: 262, w: 86, h: 74, col: '#c97b4a', sign: 'SALOON' }, { x: 1148, y: 250, w: 80, h: 64, col: '#8fa3b5', sign: 'BANK' }, { x: 1246, y: 262, w: 66, h: 70, col: '#d9b25e', sign: 'STORE' },
-  { x: 1040, y: 590, w: 84, h: 70, col: '#b5795a', sign: 'HOTEL' }, { x: 1148, y: 600, w: 78, h: 62, col: '#9c8c6a', sign: 'SHERIFF' }, { x: 1246, y: 588, w: 66, h: 66, col: '#a35d4a', sign: 'SMITHY' }
+  { key: 'saloon', lane: 0, x: 1040, y: 262, w: 86, h: 74, col: '#c97b4a', sign: 'SALOON' }, { key: 'bank', lane: 0, x: 1148, y: 250, w: 80, h: 64, col: '#8fa3b5', sign: 'BANK' }, { key: 'store', lane: 0, x: 1246, y: 262, w: 66, h: 70, col: '#d9b25e', sign: 'STORE' },
+  { key: 'hotel', lane: 2, x: 1040, y: 590, w: 84, h: 70, col: '#b5795a', sign: 'HOTEL' }, { key: 'sheriff', lane: 2, x: 1148, y: 600, w: 78, h: 62, col: '#9c8c6a', sign: 'SHERIFF' }, { key: 'smithy', lane: 2, x: 1246, y: 588, w: 66, h: 66, col: '#a35d4a', sign: 'SMITHY' }
 ];
 function falseFront(c, b) {
   const x = b.x - b.w / 2, y = b.y - b.h;
@@ -149,18 +149,46 @@ function town(c) {
   rr(c, wx - 22, wy - 30, 44, 34, 6); ink(c, '#9b6a3f');
   poly(c, [[wx - 26, wy - 30], [wx, wy - 48], [wx + 26, wy - 30]], '#7a4e2a');
   txt(c, 'DUSTWATER', wx, wy - 14, 9, '#f6e7c6', "'Rye', serif");
-  BUILDINGS.forEach(b => falseFront(c, b));
+  // the six buildings are drawn live by drawBuilding (they can be wrecked)
 }
-function drawWindows(c, tod) {
+// A town building, standing or wrecked. st = the town's record for it ({ hp, max, down, repairing, hit }).
+function drawBuilding(c, b, st, t) {
+  if (!st || !st.down) {
+    falseFront(c, b);
+    if (st && st.hp < st.max) { // cracks and scorch as it takes damage
+      const r = rng(b.x), f = 1 - st.hp / st.max, x0 = b.x - b.w / 2, y0 = b.y - b.h;
+      for (let i = 0; i < Math.ceil(f * 6); i++) { const cx = x0 + 6 + r() * (b.w - 12), cy = y0 + 18 + r() * (b.h - 26); c.strokeStyle = INK; c.lineWidth = 2; c.beginPath(); c.moveTo(cx, cy); c.lineTo(cx + 6, cy + 7); c.lineTo(cx + 2, cy + 13); c.stroke(); }
+      c.globalAlpha = f * .45; rr(c, x0, y0 + 14, b.w, b.h - 14, 3); c.fillStyle = '#2b1a10'; c.fill(); c.globalAlpha = 1;
+    }
+    if (st && st.hit > 0) { c.globalAlpha = st.hit * 3; rr(c, b.x - b.w / 2, b.y - b.h + 14, b.w, b.h - 14, 3); c.fillStyle = '#fff'; c.fill(); c.globalAlpha = 1; }
+    return;
+  }
+  // a husk: broken walls, the sign hanging by one nail, smoke
+  const x = b.x - b.w / 2, y = b.y - b.h * .55, r = rng(b.x + 7), dark = mix(b.col, '#2b1a10', .55);
+  shadow(c, b.x, b.y + 2, b.w * .6, 7);
+  const top = [[x, b.y], [x, y + 6]]; for (let i = 1; i < 6; i++) top.push([x + b.w * i / 6, y + r() * 22 - 4]); top.push([x + b.w, y + 14], [x + b.w, b.y]);
+  poly(c, top, dark, 3);
+  line(c, x + 6, y + 10, x + b.w * .7, b.y - 6, 5, '#3a2616'); line(c, x + b.w * .3, b.y - 4, x + b.w - 4, y + 18, 5, '#4a301c'); // fallen beams
+  c.save(); c.translate(b.x - b.w * .2, y - 2); c.rotate(.45); rr(c, -2, 0, b.w * .55, 16, 2); ink(c, mix(b.col, '#ffffff', .1), 2.5); txt(c, b.sign, b.w * .26, 8, 10, INK, "'Rye', serif"); c.restore();
+  if (st.repairing) { // scaffolding: the town is rebuilding it
+    line(c, x - 4, b.y, x - 4, y - 18, 3, '#c9a46a'); line(c, x + b.w + 4, b.y, x + b.w + 4, y - 18, 3, '#c9a46a');
+    line(c, x - 8, y - 6, x + b.w + 8, y - 6, 3, '#c9a46a'); line(c, x - 6, b.y - 20, x + b.w + 6, b.y - 20, 3, '#c9a46a');
+  }
+  for (let i = 0; i < 6; i++) { const ph = (t * .25 + i / 6) % 1, sx = b.x + Math.sin(t * .7 + i * 2.3) * 8 + ph * 18, sy = y - ph * 70;
+    c.globalAlpha = (1 - ph) * .55; circ(c, sx, sy, 5 + ph * 12, i % 2 ? '#6b5d55' : '#857468', 1.5); }
+  c.globalAlpha = 1;
+}
+function drawWindows(c, tod, bl) {
   if (tod < 0.35) return;
+  const lit = BUILDINGS.filter(b => !(bl && bl[b.key] && bl[b.key].down));
   c.globalCompositeOperation = 'lighter';
-  BUILDINGS.forEach(b => (b.windows || []).forEach(w => {
+  lit.forEach(b => (b.windows || []).forEach(w => {
     const gr = c.createRadialGradient(w[0] + 8, w[1] + 7, 2, w[0] + 8, w[1] + 7, 30);
     gr.addColorStop(0, 'rgba(255,200,90,' + (0.7 * tod) + ')'); gr.addColorStop(1, 'rgba(255,160,40,0)');
     c.fillStyle = gr; c.fillRect(w[0] - 22, w[1] - 22, 60, 60);
   }));
   c.globalCompositeOperation = 'source-over';
-  BUILDINGS.forEach(b => (b.windows || []).forEach(w => { c.fillStyle = 'rgba(255,214,110,' + tod + ')'; c.fillRect(w[0] + 2, w[1] + 2, 12, 10); }));
+  lit.forEach(b => (b.windows || []).forEach(w => { c.fillStyle = 'rgba(255,214,110,' + tod + ')'; c.fillRect(w[0] + 2, w[1] + 2, 12, 10); }));
 }
 
 // ---------- Town Hall (core, dynamic) ----------

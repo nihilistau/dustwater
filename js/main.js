@@ -44,13 +44,14 @@ function nightfall() {
   const P = G.P, gain = solarGain(P); P.charge = Math.min(P.cap, P.charge + gain);
   if (Object.keys(P.wrecks).length) toast('The town hauls off the battlefield scrap you left behind.');
   P.wrecks = {}; G.railFx = null;
-  G.plan = [{}, {}, {}]; G.screen = 'plan'; G.todTarget = .78; SFX.howl(false); toast(`+${gain} charge from the sun`);
+  G.plan = [{}, {}, {}]; G.targets = [standing(0)[0] || null, null, standing(2)[0] || null]; G.screen = 'plan'; G.todTarget = .78; SFX.howl(false); toast(`+${gain} charge from the sun`);
   G.msg = 'Dusk. Assign robots to the three roads. Every robot needs battery charge to wake.'; openCard('plan'); renderAll();
 }
+const standing = lane => BUILDINGS.filter(b => b.lane === lane && !G.town.bldg[b.key].down).map(b => b.key);
 function launch() {
   const P = G.P; let cost = 0;
   for (let l = 0; l < 3; l++) ROBOT_ORDER.forEach(k => { const n = G.plan[l][k] || 0; cost += n * ROBOTS[k].charge; P.robots[k] -= n; });
-  P.charge -= cost; closeCard(); G.battle = newBattle(G.plan, G.town); G.screen = 'night'; G.todTarget = 1; G.speed = 1; if (!G.battle.report.none) SFX.whistle();
+  P.charge -= cost; closeCard(); G.battle = newBattle(G.plan, G.town, G.targets); G.screen = 'night'; G.todTarget = 1; G.speed = 1; if (!G.battle.report.none) SFX.whistle();
   G.msg = G.battle.report.none ? 'The machines stay in the mine tonight. The town watches the dark and waits.' : 'The robots roll out into the dark. Recall them before they are all scrap, if you must.';
   renderAll();
 }
@@ -185,6 +186,12 @@ function renderCard() {
     h = `<h2>Tonight's Attack</h2><div class="sub">Battery: <b>${used}</b> / ${P.charge} charge · robots left in the mine: ${ROBOT_ORDER.reduce((a, r) => a + P.robots[r] - (assigned[r] || 0), 0)}. Tanks lead the way. <b>?</b> signs are posts you haven't seen since dawn.</div>`;
     h += `<div style="display:flex;gap:10px;margin:4px 0 8px;justify-content:center">` + (used ? `<button class="btn red" data-a="launch">Release the robots!</button>` : `<button class="btn" data-a="launch">Stay in the mine tonight</button>`) + `</div><div class="lanes">`;
     LANES.forEach((L, l) => { h += `<div class="lane"><h3>${L.name}</h3><div class="known">${knownLane(l)}</div>`;
+      if (l !== 1) { const tg = G.targets[l]; // side roads: pick a building to wreck, or go on to the Hall
+        h += `<div class="tgt">` + BUILDINGS.filter(b => b.lane === l).map(b => { const st = T.bldg[b.key], i = BLDG.info[b.key];
+          return `<button class="btn small ${tg === b.key ? 'on' : ''}" data-a="target" data-l="${l}" data-k="${b.key}" ${st.down ? 'disabled' : ''} title="${i.perk}">${i.name.replace('General ', '').replace("'s Office", '')}${st.down ? ' (wrecked)' : ''}</button>`; }).join('')
+          + `<button class="btn small ${tg ? '' : 'on'}" data-a="target" data-l="${l}" data-k="hall" title="Walk past the buildings to the Town Hall">Hall</button></div>`
+          + `<div class="known tgd">${tg ? BLDG.info[tg].perk + ` Wrecking it shakes the Hall (-${BLDG.hallHit}).` : 'Past the buildings, straight to the Town Hall.'}</div>`; }
+      else h += `<div class="tgt"></div><div class="known tgd">Straight at the Town Hall.</div>`;
       have.forEach(r => { const n = G.plan[l][r] || 0, can = assigned[r] < P.robots[r] && used + ROBOTS[r].charge <= P.charge;
         h += `<div class="ln"><button class="btn small" data-a="minus" data-l="${l}" data-k="${r}" ${n ? '' : 'disabled'}>−</button><span class="lnm">${ROBOTS[r].name}</span><b class="cnt">${n}</b><button class="btn small" data-a="plus" data-l="${l}" data-k="${r}" ${can ? '' : 'disabled'}>+</button></div>`; });
       if (!have.length) h += '<div class="known">No robots left!</div>';
@@ -197,6 +204,7 @@ card.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b || b.disabled) return; const a = b.dataset.a, k = b.dataset.k;
   if (a === 'close') closeCard(); else if (a === 'build') buildRobot(k); else if (a === 'power') buildPower(k); else if (a === 'scav') scavenge(k); else if (a === 'tap') tap(); else if (a === 'scout') scout(+k); else if (a === 'rail') sabotage(k);
   else if (a === 'plus' || a === 'minus') { const l = +b.dataset.l; G.plan[l][k] = Math.max(0, (G.plan[l][k] || 0) + (a === 'plus' ? 1 : -1)); renderCard(); }
+  else if (a === 'target') { G.targets[+b.dataset.l] = k === 'hall' ? null : k; renderCard(); }
   else if (a === 'launch') launch();
 });
 
@@ -211,6 +219,7 @@ function renderHUD() {
     <div class="pill" title="Robots in the mine">🤖 ${totalRobots(P)}</div>
     <div class="pill" title="Parts">${parts}</div>
     <div class="pill" title="Town Hall">🏛️<div class="meter hp"><i style="width:${100 * T.hallHp / T.hallMax}%"></i></div>${Math.ceil(T.hallHp)}</div>
+    ${Object.values(T.bldg).some(b => b.down) ? `<div class="pill" title="Wrecked, until the town rebuilds them: ${Object.values(T.bldg).filter(b => b.down).map(b => `${BLDG.info[b.key].name}: ${BLDG.info[b.key].lost}${b.repairing ? ' (rebuilding, back tomorrow)' : ''}`).join('; ')}">🔥 ${Object.values(T.bldg).filter(b => b.down).length}</div>` : ''}
     <div class="pill" title="How the town feels">Town: ${moodOf(T.paranoia)}</div>
     <div class="pill" title="The cavalry arrives after Night ${T.lastNight}">🐎 ${left} night${left === 1 ? '' : 's'} left</div>`;
 }
@@ -247,6 +256,7 @@ function showHowTo() {
   <li><b>The town learns.</b> It remembers which roads you used and what you sent, and builds counters at dawn. Feint, switch roads, change your mix. Its carpenters can only put up two posts a day, and a wrecked post leaves rubble for three days, so press an advantage while it lasts.</li>
   <li><b>Information costs.</b> Towers built since dawn are hidden until you scout or attack. Telegrams reveal the Sheriff's plans, unless he knows you're listening.</li>
   <li><b>Salvage:</b> wrecked towers drop parts on the battlefield. A Gatling Nest gives you a Gatling Bot; a Tesla Coil gives you Sparky. Collect them the next day before the town does.</li>
+  <li><b>Buildings:</b> North Ridge and Dry Creek pass the Saloon, Bank and Store, and the Hotel, Sheriff's Office and Smithy. Send a road's robots at one of them: wrecking it shakes the Hall (-${BLDG.hallHit}) and costs the town something (fewer deputies, less money, no barricades...) until its crews rebuild it, which takes one of their two builds and a full day. Main Road goes straight for the Hall.</li>
   <li><b>The railroad:</b> blow the trestle to delay the Cavalry, or derail a train. If it's carrying the town's crates from Denver, they're yours. The rail guard grows every time.</li>
   <li><b>Win:</b> destroy the Town Hall. <b>Lose:</b> the U.S. Cavalry arrives by rail after Night ${LAST_NIGHT}, unless you delay it.</li></ul>
   <div style="text-align:center"><button class="btn" data-a="back">Back</button></div></div>`;

@@ -1,8 +1,9 @@
 'use strict';
 // ---------- Night battle simulation ----------
-function newBattle(plan, T) {
-  const B = { robots: [], queues: [[], [], []], spawnT: [0, .6, 1.2], shots: [], fx: [], texts: [], over: false, won: false, time: 0,
-    report: { laneCharge: [0, 0, 0], comp: { swarm: 0, armor: 0, boom: 0, ranged: 0 }, hallDmg: 0, seen: 0, towersLost: 0, killed: 0, sent: 0, none: false },
+// targets: for North Ridge (0) and Dry Creek (2), the key of the building that road's robots go for (null = the Hall).
+function newBattle(plan, T, targets) {
+  const B = { robots: [], queues: [[], [], []], spawnT: [0, .6, 1.2], shots: [], fx: [], texts: [], over: false, won: false, time: 0, targets: targets || [null, null, null],
+    report: { laneCharge: [0, 0, 0], comp: { swarm: 0, armor: 0, boom: 0, ranged: 0 }, hallDmg: 0, seen: 0, towersLost: 0, bldgLost: [], killed: 0, sent: 0, none: false },
     wrecks: {}, lost: {}, returned: {} };
   let any = false;
   for (let l = 0; l < 3; l++) SPAWN_ORDER.forEach(type => { const n = plan[l][type] || 0; for (let i = 0; i < n; i++) { B.queues[l].push(type); any = true; B.report.laneCharge[l] += ROBOTS[type].charge; B.report.sent++;
@@ -16,6 +17,18 @@ function floatText(B, x, y, s, col, size) { B.texts.push({ x, y, s, col: col || 
 function structures(T) { return T.towers.concat(T.bars.filter(Boolean)); }
 function damageStructure(B, T, st, dmg) {
   if (st === 'hall') { dmg *= (B.hallArmor || .7); const d = Math.min(dmg, T.hallHp); T.hallHp -= dmg; B.report.hallDmg += d; SFX.hallHit(); if (T.hallHp <= 0) { T.hallHp = 0; B.over = true; B.won = true; SFX.hallFall(); B.fx.push({ kind: 'boom', x: HALL.x, y: HALL.y, k: 0, big: true }); } return; }
+  if (st.bldg) {
+    if (st.down) return; st.hp -= dmg; st.hit = .15;
+    if (st.hp <= 0) { const b = BUILDINGS.find(o => o.key === st.key);
+      st.hp = 0; st.down = true; B.report.bldgLost.push(st.key);
+      B.fx.push({ kind: 'boom', x: b.x, y: b.y - b.h / 2, k: 0, big: true }); shake(9); SFX.crash(b.x); SFX.hallHit();
+      floatText(B, b.x, b.y - b.h - 10, BLDG.info[st.key].name + ' wrecked!', '#ffd23f', 22);
+      floatText(B, HALL.x, HALL.y - 90, 'Hall -' + BLDG.hallHit, '#ff9a6a', 20);
+      const d = Math.min(BLDG.hallHit, T.hallHp); T.hallHp -= d; B.report.hallDmg += d;
+      if (T.hallHp <= 0) { T.hallHp = 0; B.over = true; B.won = true; SFX.hallFall(); B.fx.push({ kind: 'boom', x: HALL.x, y: HALL.y, k: 0, big: true }); }
+    }
+    return;
+  }
   st.hp -= dmg; st.hit = .15;
   if (st.hp <= 0) {
     if (st.s !== undefined && st.lane !== undefined && T.bars[st.lane] === st) { T.bars[st.lane] = null; addWreck(B, BARRICADE.wreck); floatText(B, st.x, st.y - 30, 'Barricade down!', '#ffd23f', 20); }
@@ -38,24 +51,30 @@ function stepBattle(B, T, dt) {
   B.time += dt;
   // spawn
   for (let l = 0; l < 3; l++) { B.spawnT[l] -= dt; if (B.spawnT[l] <= 0 && B.queues[l].length) { const type = B.queues[l].shift(), d = ROBOTS[type], p = LANES[l].at(0);
-    SFX.whirr(p.x); B.robots.push({ type, lane: l, s: 0, x: p.x, y: p.y, hp: d.hp, max: d.hp, cd: Math.random() * .4, hit: 0, t: Math.random() * 10, dead: false, seenBy: false }); B.spawnT[l] = .85; } }
+    SFX.whirr(p.x); B.robots.push({ type, lane: l, s: 0, x: p.x, y: p.y, hp: d.hp, max: d.hp, cd: Math.random() * .4, hit: 0, t: Math.random() * 10, dead: false, seenBy: false, goal: d.hallOnly ? null : B.targets[l], off: false }); B.spawnT[l] = .85; } }
+  Object.values(T.bldg).forEach(b => b.hit = Math.max(0, b.hit - dt));
   const sts = structures(T);
   // robots
   B.robots.forEach(r => {
     if (r.dead) return; const d = ROBOTS[r.type], L = LANES[r.lane];
     r.hit = Math.max(0, r.hit - dt); r.cd -= dt;
     if (!r.seenBy && r.x > 480) { r.seenBy = true; B.report.seen++; }
-    const bar = T.bars[r.lane];
+    const bar = r.off ? null : T.bars[r.lane];
     const atHall = Math.hypot(HALL.x - r.x, HALL.y - r.y) <= d.range + HALL.r;
+    // a robot sent at a building leaves the road at the edge of town; once the building falls it heads for the Hall
+    const goal = r.goal && !T.bldg[r.goal].down ? T.bldg[r.goal] : null;
+    if (r.goal && !r.off && r.s >= L.branchS) r.off = true;
     let target = null;
     if (bar && r.s >= bar.s - 26) target = bar;
     else if (!d.hallOnly) { let best = 1e9; sts.forEach(st => { if (st.hp <= 0) return; const dist = Math.hypot(st.x - r.x, (st.y - 12) - r.y); if (dist <= d.range + 18 && dist < best) { best = dist; target = st; } }); }
-    if (!target && atHall) target = 'hall';
+    if (!target && goal && r.off && Math.hypot(goal.x - r.x, goal.y - r.y) <= d.range + 36) target = goal;
+    if (!target && atHall && !(goal && r.off)) target = 'hall';
     if (target) {
       const tx = target === 'hall' ? HALL.x : target.x, ty = target === 'hall' ? HALL.y : target.y - 16;
       if (d.explode) {
         B.fx.push({ kind: 'boom', x: r.x, y: r.y - 20, k: 0, big: true }); shake(10); SFX.boom(r.x, true);
         structures(T).forEach(st => { if (Math.hypot(st.x - r.x, st.y - r.y) <= d.splash) damageStructure(B, T, st, d.dmg); });
+        if (r.off) Object.values(T.bldg).forEach(st => { if (!st.down && Math.hypot(st.x - r.x, st.y - r.y) <= d.splash + 36) damageStructure(B, T, st, d.dmg * 2); }); // only robots sent at the buildings
         if (Math.hypot(HALL.x - r.x, HALL.y - r.y) <= d.splash + HALL.r) damageStructure(B, T, 'hall', d.dmg);
         r.dead = true; B.lost[r.type] = (B.lost[r.type] || 0) + 1; return;
       }
@@ -67,11 +86,14 @@ function stepBattle(B, T, dt) {
           else { B.fx.push({ kind: 'spark', x: tx - 10 + Math.random() * 20, y: ty + Math.random() * 10, k: 0 }); }
           damageStructure(B, T, target, d.dmg * mult); }
       }
+    } else if (r.off) { // across open ground, straight at the building (or the Hall)
+      const gx = goal ? goal.x : HALL.x, gy = goal ? goal.y : HALL.y, dist = Math.hypot(gx - r.x, gy - r.y) || 1, step = Math.min(dist, d.speed * dt);
+      r.x += (gx - r.x) / dist * step; r.y += (gy - r.y) / dist * step; r.t += dt * d.speed / 40;
     } else {
       let ns = r.s + d.speed * dt; if (bar && ns > bar.s - 26) ns = bar.s - 26; ns = Math.min(ns, L.len);
       r.s = ns; r.t += dt * d.speed / 40;
     }
-    const p = L.at(r.s); r.x = p.x; r.y = p.y + (r.lane === 1 ? 0 : 0);
+    if (!r.off) { const p = L.at(r.s); r.x = p.x; r.y = p.y; }
   });
   // towers fire
   const live = B.robots.filter(r => !r.dead);
@@ -138,6 +160,8 @@ function drawWorld(c, G, t) {
   T.bars.forEach(b => { if (b && (b.seen || G.screen === 'night')) ents.push({ y: b.y, f: () => drawBarricade(c, b) }); });
   (T.rubble || []).forEach(r => ents.push({ y: r.y - 1, f: () => drawRubble(c, r.x, r.y, r.lane * 4 + r.slot) }));
   ents.push({ y: HALL.y + 52, f: () => drawHall(c, T.hallHp, T.hallMax, t, tod) });
+  BUILDINGS.forEach(b => { const st = T.bldg && T.bldg[b.key]; ents.push({ y: b.y, f: () => { drawBuilding(c, b, st, t);
+    if (B && st && !st.down && st.hp < st.max) { c.fillStyle = '#2b1a10'; c.fillRect(b.x - 30, b.y - b.h - 22, 60, 7); c.fillStyle = '#ff9a3f'; c.fillRect(b.x - 29, b.y - b.h - 21, 58 * st.hp / st.max, 5); } } }); });
   if (B) B.robots.forEach(r => { if (!r.dead) ents.push({ y: r.y, f: () => { drawRobot(c, r.type, r.x, r.y, r.t, .9, r.hit); if (r.hp < r.max) { c.fillStyle = '#2b1a10'; c.fillRect(r.x - 15, r.y + 4, 30, 5); c.fillStyle = '#ffd23f'; c.fillRect(r.x - 14, r.y + 5, 28 * r.hp / r.max, 3); } } }); });
   // idle robots peeking from the mine in the day
   if (!B && G.screen !== 'menu') { const shown = ROBOT_ORDER.filter(k => P.robots[k] > 0).slice(0, 3); shown.forEach((k, i) => ents.push({ y: MINE_MOUTHS[i] + 30, f: () => drawRobot(c, k, 150 + Math.sin(t + i) * 6, MINE_MOUTHS[i] + 26, t * .3, .8, 0) })); }
@@ -154,7 +178,7 @@ function drawWorld(c, G, t) {
   }
   // night tint
   if (tod > 0.02) { c.save(); c.globalCompositeOperation = 'multiply'; c.fillStyle = mix('#ffffff', '#4b4f9a', tod * .85); c.fillRect(0, HORIZON - 4, W, H); c.restore(); }
-  drawWindows(c, tod);
+  drawWindows(c, tod, T.bldg);
   // glowing eyes & muzzle flashes after the tint so they pop
   if (tod > .3) { c.save(); c.globalCompositeOperation = 'lighter';
     const glow = (x, y, r, col) => { const g = c.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, col); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.fillRect(x - r, y - r, r * 2, r * 2); };

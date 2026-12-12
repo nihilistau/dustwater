@@ -19,11 +19,13 @@ All bots see every tower (a human has to scout) and send everything down the lea
 - `+trestle-late` / `+trestle-asap` / `+trestle-prestrike`: blows the trestle when the Cavalry is 3 nights out, whenever it has 2 dynamite, or the day before its battery fills (so the town is short a deputy on the night of the big attack).
 - `+derail`: once the town is at least Nervous (the HUD shows this, and crates are only ordered when it's scared), splices the telegraph each day and derails the next train when a telegram mentions Denver crates. That includes the town's fake ones.
 - `+both`: prestrike and derail together.
+- `+bldg`: when the weakest road is a side road, sends the wave at the most valuable building standing there (the town's own repair order: Sheriff, Hotel, Bank...). `+bldg-near`: the first building on the road instead.
+- `+split`: a squad of Drillers and Boomers (up to a third of the charge) goes at a building on a side road, and the rest of the wave takes the weakest road.
 
 ## Columns
 - **wins**: win rate. **±**: 95% margin of error. **win night**: average night of a win. **late wins**: share of wins after Night 5.
 - **hall dmg**: total Town Hall damage over the game. **lowest hall**: the lowest Hall HP reached, as a share of its maximum. These still move when nobody wins.
-- **delay**: nights the Cavalry was delayed. **crates seized / arrived**: Denver shipments per game. **freight**: freight trains derailed. **ambushes**: rail guard ambushes.
+- **delay**: nights the Cavalry was delayed. **crates seized / arrived**: Denver shipments per game. **freight**: freight trains derailed. **ambushes**: rail guard ambushes. **bldgs**: town buildings wrecked per game.
 
 ## Current results, after the first-wave fix (300 games each)
 Seed 1:
@@ -52,6 +54,20 @@ best+both                26%     5%  5.1         23%       1402       28%       
 - Attacking every night never wins. Banking wins 3–4%. The adaptive bot wins 18–19%, and **about a third of its wins now come after Night 5**. Before this fix, none did.
 - Well-timed rail sabotage (blowing the trestle the day before the big attack) lifts it to 30–32%. Blowing the trestle at random or late adds little.
 - The bots don't feint, recall or scout, and they see every tower, so a human's curve will differ.
+
+## Town buildings (13 Dec 2026, 300 games each)
+Without building targets the results above are unchanged, to the game. With them:
+```
+strategy               seed 1  seed 2  bldgs wrecked/game
+best                    19%     18%     0
+best+bldg               19%     25%     1.4-1.5
+best+bldg-near          19%     17%     1.2
+best+bldg+trestle       35%     31%     1.4-1.6
+best+split               1%      0%     0.4
+```
+- Sending a whole wave at the most valuable building (Sheriff's Office first) is as good as or a little better than going for the Hall. Hitting just the nearest building is no better. Neither dominates.
+- Splitting off a Driller-and-Boomer squad to raid a building is terrible: the side road's posts stop it, and the main wave loses its tanks.
+- Boomers only damage buildings when they were sent at one. An earlier version let Boomers heading for the Hall flatten buildings by accident, which raised `best` to 23-26%.
 
 ## The first-wave fix (12 Dec 2026)
 Before: every win came from the first big wave around Night 4–5. Later waves did about 30 Hall damage on average, against ~1,200 for the first.

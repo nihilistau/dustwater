@@ -4,7 +4,9 @@ function pick(a, r) { return a[Math.floor((r || Math.random)() * a.length)]; }
 function newTown() {
   const T = { hallMax: 1800, hallHp: 1800, deputies: 3, budget: 0, towers: [], bars: [null, null, null], paranoia: 8, threat: [0, 0, 0], comp: { swarm: 0, armor: 0, boom: 0, ranged: 0 },
     knowsTap: false, taps: 0, builds: [], belief: 1, nextId: 1, pop: 212,
-    denverOrders: 0, shipment: null, lastNight: LAST_NIGHT, railJobs: 0, lineCut: false, deputiesLost: 0, rubble: [], news: [] };
+    denverOrders: 0, shipment: null, lastNight: LAST_NIGHT, railJobs: 0, lineCut: false, deputiesLost: 0, rubble: [], news: [], bldg: {} };
+  // the six buildings: x/y is where robots stand to attack (in front of the top row, behind the bottom row)
+  BUILDINGS.forEach(b => T.bldg[b.key] = { key: b.key, bldg: true, lane: b.lane, x: b.x, y: b.lane === 0 ? b.y + 12 : b.y - b.h + 18, hp: BLDG.hp, max: BLDG.hp, down: false, repairing: false, hit: 0 });
   addTower(T, 1, 1, 'rifle', true); addTower(T, 0, 2, 'rifle', true); addTower(T, 2, 3, 'rifle', true);
   return T;
 }
@@ -18,17 +20,24 @@ function moodOf(p) { return p < 20 ? 'Calm' : p < 40 ? 'Uneasy' : p < 60 ? 'Nerv
 // Called at dawn after night N. `report` = what the town saw last night.
 function townDawn(T, night, report, weather) {
   T.builds = [];
+  // 0. buildings the crews started on yesterday are back up, and the Hall gets back what their collapse cost it
+  const B = T.bldg, down = k => B[k].down;
+  Object.values(B).forEach(b => { if (b.down && b.repairing) { b.down = b.repairing = false; T.hallHp = Math.min(T.hallMax, T.hallHp + BLDG.hallHit); T.news.push('rebuilt:' + b.key); } b.hp = b.max; });
+  (report.bldgLost || []).forEach(k => T.news.push('wrecked:' + k));
   // 1. learn: exponential memory of where & what the machines sent
   const tot = report.laneCharge.reduce((a, b) => a + b, 0) || 1;
   for (let i = 0; i < 3; i++) T.threat[i] = T.threat[i] * .5 + (report.laneCharge[i] / tot) * (tot > 1 ? 1 : 0);
   Object.keys(T.comp).forEach(k => T.comp[k] = T.comp[k] * .5 + (report.comp[k] || 0));
   T.belief = T.threat.indexOf(Math.max(...T.threat));
   // 2. mood
-  T.paranoia = clamp(T.paranoia + report.hallDmg * TUNING.hallDmgParanoia + report.seen * .5 + report.towersLost * 4 - (report.seen === 0 ? 8 : 0), 0, 100);
+  let fear = report.hallDmg * TUNING.hallDmgParanoia + report.seen * .5 + (report.towersLost + (report.bldgLost || []).length) * 4 - (report.seen === 0 ? 8 : 0);
+  if (fear > 0 && down('saloon')) fear *= .5; // nobody at the saloon to work each other up
+  T.paranoia = clamp(T.paranoia + fear, 0, 100);
   // 3. money: the boomtown keeps booming
   let budget = TUNING.budgetBase + TUNING.budgetPerNight * night + Math.floor(T.paranoia * TUNING.paranoiaBudget) + (weather && weather.townBonus || 0) + T.budget;
   const cut = T.lineCut; T.lineCut = false;
   if (cut) budget = Math.floor(budget * (1 - RAIL.supplyCut)); // no supplies came in on the cut line
+  if (down('bank')) budget = Math.floor(budget * .75);
   // Denver crates come by rail: ordered at one dawn, they arrive the next, unless the train is derailed in between.
   if (T.shipment && T.shipment.due <= night) { budget += RAIL.crates; T.shipment = null; T.builds.push({ note: 'crates' }); T.news.push('crates'); }
   if (!T.shipment && ((T.paranoia > 60 && T.denverOrders === 0) || (T.paranoia > 80 && T.denverOrders === 1 && night >= 6))) {
@@ -37,7 +46,7 @@ function townDawn(T, night, report, weather) {
   T.hallHp = Math.min(T.hallMax, T.hallHp + TUNING.hallRegen); T.vet = 1 + TUNING.vetPerNight * night; T.deputies = TUNING.deputiesBase + Math.floor(night / TUNING.deputiesEvery);
   // deputies come in by rail: a cut line keeps them away
   if (cut && RAIL.deputyCut === 'forever') T.deputiesLost++;
-  T.deputies = Math.max(1, T.deputies - T.deputiesLost - (cut && RAIL.deputyCut === 'night' ? 1 : 0));
+  T.deputies = Math.max(1, T.deputies - T.deputiesLost - (cut && RAIL.deputyCut === 'night' ? 1 : 0) - (down('sheriff') ? 1 : 0));
   T.rubble.forEach(r => r.nights--); T.rubble = T.rubble.filter(r => r.nights > 0); // crews clear the wreckage
   T.towers.forEach(t => { t.hp = t.max; });
   T.bars.forEach(b => { if (b) b.hp = b.max; });
@@ -53,11 +62,14 @@ function townDawn(T, night, report, weather) {
     if (top === 'ranged') return avail('cannon') ? 'cannon' : avail('dynamite') ? 'dynamite' : 'rifle';
     return avail('gatling') ? 'gatling' : 'rifle'; // boomers: kill them before they arrive
   };
-  let guard = 0, crews = TUNING.crews;
+  let guard = 0, crews = TUNING.crews - (down('hotel') ? 1 : 0);
+  // rebuild one wrecked building a day, most important first: it takes a crew and the day, and stands again tomorrow
+  const fix = BLDG.repairOrder.find(k => down(k) && !B[k].repairing);
+  if (fix && crews > 0 && budget >= BLDG.repairCost) { B[fix].repairing = true; budget -= BLDG.repairCost; crews--; T.builds.push({ note: 'repair', key: fix }); }
   while (guard++ < 12) {
     const w = T.threat.map(v => v + .18 + Math.random() * .25), sum = w.reduce((a, b) => a + b);
     let r = Math.random() * sum, lane = 0; while (r > w[lane]) { r -= w[lane]; lane++; } lane = Math.min(lane, 2);
-    if (!T.bars[lane] && budget >= BARRICADE.cost && (T.threat[lane] > .3 || night >= 3) && Math.random() < .6) {
+    if (!T.bars[lane] && !down('store') && budget >= BARRICADE.cost && (T.threat[lane] > .3 || night >= 3) && Math.random() < .6) {
       const L = LANES[lane]; T.bars[lane] = { x: L.bar.x, y: L.bar.y, s: L.bar.s, hp: BARRICADE.hp + night * 12, max: BARRICADE.hp + night * 12, seen: false, lane };
       budget -= BARRICADE.cost; T.builds.push({ lane, type: 'barricade' }); continue;
     }
@@ -68,7 +80,7 @@ function townDawn(T, night, report, weather) {
     const free = [0, 1, 2, 3].filter(s => !T.towers.some(t => t.lane === lane && t.slot === s) && !T.rubble.some(r => r.lane === lane && r.slot === s));
     if (free.length) { const s = free[Math.floor(Math.random() * free.length)]; addTower(T, lane, s, type, false); budget -= TOWERS[type].cost; T.builds.push({ lane, type }); crews--; continue; }
     const weak = T.towers.filter(t => t.lane === lane && TOWERS[t.type].cost < TOWERS[type].cost).sort((a, b) => TOWERS[a.type].cost - TOWERS[b.type].cost)[0];
-    if (weak && budget >= TOWERS[type].cost - TOWERS[weak.type].cost) { budget -= TOWERS[type].cost - TOWERS[weak.type].cost; addTower(T, lane, weak.slot, type, false); T.builds.push({ lane, type, upgrade: true }); crews--; continue; }
+    if (weak && !down('smithy') && budget >= TOWERS[type].cost - TOWERS[weak.type].cost) { budget -= TOWERS[type].cost - TOWERS[weak.type].cost; addTower(T, lane, weak.slot, type, false); T.builds.push({ lane, type, upgrade: true }); crews--; continue; }
     if (budget >= 50 && T.hallMax < 3000) { T.hallMax += 40; T.hallHp += 40; budget -= 50; T.builds.push({ note: 'hall' }); continue; }
     break;
   }
@@ -131,7 +143,17 @@ function gazette(T, night, report, P) {
     foiled: 'Deputies guarding the railroad drove off a machine carrying dynamite. The rail guard will be doubled, and the deputies would like a raise.',
     crates: 'Crates from Denver arrived on the morning train. The Sheriff will not say what was in them, but he is smiling, which is worse.'
   };
-  T.news.forEach(n => body.splice(1, 0, RAIL_NEWS[n])); T.news = [];
+  const BLDG_NEWS = {
+    saloon: 'The Saloon was wrecked in the night. With nowhere to drink, folk have gone home early and worried quietly, which the Mayor calls "progress."',
+    bank: 'The Bank was torn open by the machines. The vault held, but the banker has fled to his sister in Cheyenne with the ledgers, and the town\'s credit with him.',
+    store: 'The General Store is a ruin. There will be no lumber for barricades "until further notice, or a miracle."',
+    hotel: 'The Hotel was smashed to kindling. The carpenters who boarded there are sleeping in the livery and "not working at their best."',
+    sheriff: 'The machines wrecked the Sheriff\'s Office. The deputies\' bunks, rifles and coffee pot are under the rubble. One deputy has resigned "on account of the rubble."',
+    smithy: 'The Smithy was flattened. The blacksmith says he can mend horseshoes on a rock, "but not guns, not properly."'
+  };
+  T.news.forEach(n => { const [kind, key] = n.split(':'); body.splice(1, 0, kind === 'wrecked' ? BLDG_NEWS[key] : kind === 'rebuilt' ? `The ${BLDG.info[key].name} is open again after a day of hammering. The Mayor cut a ribbon.` : RAIL_NEWS[n]); }); T.news = [];
+  const fixing = Object.values(T.bldg).filter(b => b.repairing).map(b => BLDG.info[b.key].name);
+  if (fixing.length) body.push(`Crews are rebuilding the ${fixing.join(' and ')}, and expect to be done by morning.`);
   const due = T.lastNight;
   if (night >= due - 4 && night < due) body.push(`A wire from Fort Bridger: the U.S. Cavalry will arrive by rail in ${due - night} day${due - night === 1 ? '' : 's'}. "Hold on, Dustwater."`);
   const ads = ['FOR SALE: one mine cart, gently used, possibly haunted. Inquire at the Smithy.', 'LOST: one (1) bedframe from the junkyard. If found, do not reassemble.', "DR. FENWICK'S NERVE TONIC: for jitters, clanks, and visions of red eyes. 25¢.", 'WANTED: brave men for night watch. Must own hat.', 'GIDEON & SONS SANDBAGS - now in "extra sandy."'];

@@ -49,6 +49,10 @@ h1,h2,h3,.western{font-family:'Rye',Georgia,serif;font-weight:normal;margin:0}
 .lane .cnt{font-size:18px;min-width:18px}
 .lane .ln button{width:24px;height:24px;padding:0;font-size:17px;line-height:1}
 .known{font-size:14px;color:#6b4a2a;text-align:center;min-height:34px}
+.tgt{display:flex;flex-wrap:wrap;gap:3px;justify-content:center;min-height:28px}
+.tgt .btn{font-size:12px;padding:2px 6px}
+.tgt .btn.on{background:#d63a2f;color:#fff}
+.known.tgd{font-size:12px;min-height:44px;margin-bottom:4px}
 .telegram{font-family:'Courier New',monospace;font-size:15px;background:#fffdf3;border:2px dashed #8a6a48;padding:8px;margin:6px 0;white-space:pre-wrap}
 #modal{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(20,10,5,.45)}
 #modal.clear{background:none}

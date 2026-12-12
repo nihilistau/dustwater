@@ -67,6 +67,23 @@ const RAIL = {
   denverLoot: { scrap: 4, gear: 2, dynamite: 2 }, barrelChance: .4
 };
 
+// Town buildings along North Ridge (Saloon, Bank, Store) and Dry Creek (Hotel, Sheriff, Smithy). Robots on those
+// roads can be sent at one of them instead of the Hall. A wrecked building shakes the Hall (hallHit) and switches
+// off a perk of the town's. The town rebuilds one building per dawn with one of its crews; it is back up the
+// dawn after, and the Hall gets its hallHit back.
+const BLDG = {
+  hp: 320, hallHit: 120, repairCost: 40,
+  repairOrder: ['sheriff', 'hotel', 'bank', 'smithy', 'store', 'saloon'],
+  info: {
+    saloon: { name: 'Saloon', perk: 'The town frets less: its fear rises half as fast.', lost: 'Fear rises half as fast' },
+    bank: { name: 'Bank', perk: 'Funds the town: a quarter less money at dawn while it is down.', lost: '-25% money at dawn' },
+    store: { name: 'General Store', perk: 'Sells the lumber: no barricades while it is down.', lost: 'No barricades' },
+    hotel: { name: 'Hotel', perk: 'Boards the carpenters: one fewer crew at dawn while it is down.', lost: 'One fewer crew' },
+    sheriff: { name: "Sheriff's Office", perk: 'Houses the deputies: one fewer deputy while it is down.', lost: 'One fewer deputy' },
+    smithy: { name: 'Smithy', perk: 'Forges the guns: no tower upgrades while it is down.', lost: 'No upgrades' }
+  }
+};
+
 // ---------- Lane geometry ----------
 const LANES = [{ name: 'North Ridge', y: 270, w: 18 }, { name: 'Main Road', y: 395, w: -14 }, { name: 'Dry Creek', y: 520, w: 20 }];
 const SLOT_X = [560, 690, 810, 912], SLOT_SIDE = [-1, 1, -1, 1], BARRICADE_X = 962;
@@ -83,5 +100,6 @@ const SLOT_X = [560, 690, 810, 912], SLOT_SIDE = [-1, 1, -1, 1], BARRICADE_X = 9
     L.sAtX = x => { let best = S[0]; S.forEach(p => { if (Math.abs(p.x - x) < Math.abs(best.x - x)) best = p; }); return best; };
     L.slots = SLOT_X.map((sx, k) => { const p = L.sAtX(sx); return { x: p.x, y: p.y + SLOT_SIDE[k] * 54 }; });
     const bp = L.sAtX(BARRICADE_X); L.bar = { x: bp.x, y: bp.y, s: bp.d };
+    L.branchS = L.sAtX(1010).d; // where robots sent at a building leave the road
   });
 })();
