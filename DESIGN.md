@@ -19,9 +19,14 @@ The core pillars came out of the original brainstorm:
 - A human using feints, recall, salvage and scouting should do better. The town outscales you after about Night 8, which is intentional.
 - Key knobs: Hall 1800 HP and armour ×0.7 (`B.hallArmor`), deputies `3 + night/2` firing from the Hall (range 230), `SOLAR_PER_PANEL = 4`, Hall regen 60/day.
 
+## Sound (js/audio.js)
+- Everything is synthesised; there are no audio files. The context starts on the first click or key press (browser rule).
+- Combat sounds are throttled per kind (e.g. one rifle shot per 50 ms) and capped at 26 at once, so a 3× speed night stays readable. Story and UI sounds (bells, whistle, fanfare, bugle, clicks) skip the cap.
+- Sounds are panned by battlefield x. Ambience follows the time of day: wind always, crickets at night, a hawk by day, the odd distant coyote.
+- Story beats: dawn bell on each Gazette, coyote howl at nightfall, the mine's steam whistle at launch, a banjo lick for victory, the cavalry bugle for defeat.
+
 ## Ideas not built yet
 - Mid-wave rally flags, or splitting a wave between roads while it's live.
-- Night ambient audio, plus clanks and gunshots (WebAudio, procedural).
 - Weather forecasts (scouting the sky), and the town stealing sunlight with its own panels once it has Tesla tech.
 - Sabotaging the rail line to delay the Cavalry or a Denver shipment.
 - Robot modular assembly (chassis / legs / tool / cell) instead of fixed blueprints.

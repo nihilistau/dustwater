@@ -15,17 +15,17 @@ function addWreck(B, w, mult) { Object.keys(w).forEach(k => { const n = Math.rou
 function floatText(B, x, y, s, col, size) { B.texts.push({ x, y, s, col: col || '#fff', size: size || 18, life: 1.2 }); }
 function structures(T) { return T.towers.concat(T.bars.filter(Boolean)); }
 function damageStructure(B, T, st, dmg) {
-  if (st === 'hall') { dmg *= (B.hallArmor || .7); const d = Math.min(dmg, T.hallHp); T.hallHp -= dmg; B.report.hallDmg += d; if (T.hallHp <= 0) { T.hallHp = 0; B.over = true; B.won = true; B.fx.push({ kind: 'boom', x: HALL.x, y: HALL.y, k: 0, big: true }); } return; }
+  if (st === 'hall') { dmg *= (B.hallArmor || .7); const d = Math.min(dmg, T.hallHp); T.hallHp -= dmg; B.report.hallDmg += d; SFX.hallHit(); if (T.hallHp <= 0) { T.hallHp = 0; B.over = true; B.won = true; SFX.hallFall(); B.fx.push({ kind: 'boom', x: HALL.x, y: HALL.y, k: 0, big: true }); } return; }
   st.hp -= dmg; st.hit = .15;
   if (st.hp <= 0) {
     if (st.s !== undefined && st.lane !== undefined && T.bars[st.lane] === st) { T.bars[st.lane] = null; addWreck(B, BARRICADE.wreck); floatText(B, st.x, st.y - 30, 'Barricade down!', '#ffd23f', 20); }
     else { T.towers = T.towers.filter(t => t !== st); addWreck(B, TOWERS[st.type].wreck); B.report.towersLost++; floatText(B, st.x, st.y - 60, TOWERS[st.type].name + ' wrecked!', '#ffd23f', 20); }
-    B.fx.push({ kind: 'boom', x: st.x, y: st.y - 20, k: 0, big: false }); shake(6);
+    B.fx.push({ kind: 'boom', x: st.x, y: st.y - 20, k: 0, big: false }); shake(6); SFX.crash(st.x);
   }
 }
 function hurtRobot(B, r, dmg) {
   if (r.dead) return; r.hp -= dmg; r.hit = .12;
-  if (r.hp <= 0) { r.dead = true; B.report.killed++; B.lost[r.type] = (B.lost[r.type] || 0) + 1; addWreck(B, ROBOTS[r.type].wreck); B.fx.push({ kind: 'pop', x: r.x, y: r.y - 14, k: 0 }); }
+  if (r.hp <= 0) { r.dead = true; B.report.killed++; B.lost[r.type] = (B.lost[r.type] || 0) + 1; addWreck(B, ROBOTS[r.type].wreck); SFX.robotDie(r.x); B.fx.push({ kind: 'pop', x: r.x, y: r.y - 14, k: 0 }); }
 }
 let shakeAmt = 0; function shake(n) { shakeAmt = Math.max(shakeAmt, n); }
 
@@ -38,7 +38,7 @@ function stepBattle(B, T, dt) {
   B.time += dt;
   // spawn
   for (let l = 0; l < 3; l++) { B.spawnT[l] -= dt; if (B.spawnT[l] <= 0 && B.queues[l].length) { const type = B.queues[l].shift(), d = ROBOTS[type], p = LANES[l].at(0);
-    B.robots.push({ type, lane: l, s: 0, x: p.x, y: p.y, hp: d.hp, max: d.hp, cd: Math.random() * .4, hit: 0, t: Math.random() * 10, dead: false, seenBy: false }); B.spawnT[l] = .85; } }
+    SFX.whirr(p.x); B.robots.push({ type, lane: l, s: 0, x: p.x, y: p.y, hp: d.hp, max: d.hp, cd: Math.random() * .4, hit: 0, t: Math.random() * 10, dead: false, seenBy: false }); B.spawnT[l] = .85; } }
   const sts = structures(T);
   // robots
   B.robots.forEach(r => {
@@ -54,16 +54,16 @@ function stepBattle(B, T, dt) {
     if (target) {
       const tx = target === 'hall' ? HALL.x : target.x, ty = target === 'hall' ? HALL.y : target.y - 16;
       if (d.explode) {
-        B.fx.push({ kind: 'boom', x: r.x, y: r.y - 20, k: 0, big: true }); shake(10);
+        B.fx.push({ kind: 'boom', x: r.x, y: r.y - 20, k: 0, big: true }); shake(10); SFX.boom(r.x, true);
         structures(T).forEach(st => { if (Math.hypot(st.x - r.x, st.y - r.y) <= d.splash) damageStructure(B, T, st, d.dmg); });
         if (Math.hypot(HALL.x - r.x, HALL.y - r.y) <= d.splash + HALL.r) damageStructure(B, T, 'hall', d.dmg);
         r.dead = true; B.lost[r.type] = (B.lost[r.type] || 0) + 1; return;
       }
       if (r.cd <= 0) {
         r.cd = d.rate; const mult = (d.structMult || 1);
-        if (d.zap) { let cur = target, hits = [target]; for (let k = 1; k < d.chain && cur !== 'hall'; k++) { const nx = structures(T).filter(st => !hits.includes(st) && Math.hypot(st.x - cur.x, st.y - cur.y) < 110)[0]; if (!nx) break; hits.push(nx); cur = nx; }
+        if (d.zap) { SFX.zap(r.x); let cur = target, hits = [target]; for (let k = 1; k < d.chain && cur !== 'hall'; k++) { const nx = structures(T).filter(st => !hits.includes(st) && Math.hypot(st.x - cur.x, st.y - cur.y) < 110)[0]; if (!nx) break; hits.push(nx); cur = nx; }
           let px = r.x, py = r.y - 58; hits.forEach(h => { const hx = h === 'hall' ? HALL.x : h.x, hy = h === 'hall' ? HALL.y : h.y - 30; B.shots.push({ kind: 'zap', x1: px, y1: py, x2: hx, y2: hy, life: .18 }); px = hx; py = hy; damageStructure(B, T, h, d.dmg); }); }
-        else { if (d.ranged) B.shots.push({ kind: 'tracer', x1: r.x + 40, y1: r.y - 50, x2: tx + (Math.random() - .5) * 14, y2: ty + (Math.random() - .5) * 14, life: .06, col: '#ffe08a' });
+        else { if (d.ranged) SFX.gun(r.x, 'gatling'); else SFX.clank(tx, r.type === 'driller'); if (d.ranged) B.shots.push({ kind: 'tracer', x1: r.x + 40, y1: r.y - 50, x2: tx + (Math.random() - .5) * 14, y2: ty + (Math.random() - .5) * 14, life: .06, col: '#ffe08a' });
           else { B.fx.push({ kind: 'spark', x: tx - 10 + Math.random() * 20, y: ty + Math.random() * 10, k: 0 }); }
           damageStructure(B, T, target, d.dmg * mult); }
       }
@@ -81,6 +81,7 @@ function stepBattle(B, T, dt) {
     let tgt = null, best = 1e9; live.forEach(r => { if (r.dead) return; const dist = Math.hypot(r.x - tw.x, r.y - tw.y); if (dist <= d.range && dist < best) { best = dist; tgt = r; } });
     if (!tgt) return; tw.cd = d.rate; tw.flash = 1;
     const mx = tw.x + 20, my = tw.y - 60; tw.muzzle = [mx, my];
+    if (d.arc) SFX.toss(tw.x); else if (d.ball) SFX.cannon(tw.x); else if (d.zap) SFX.zap(tw.x); else SFX.gun(tw.x, tw.type);
     if (d.arc) B.shots.push({ kind: 'dyn', x1: tw.x, y1: tw.y - 40, x2: tgt.x, y2: tgt.y - 8, t: 0, dur: .65, dmg: d.dmg, splash: d.splash });
     else if (d.ball) B.shots.push({ kind: 'ball', x1: tw.x + 26, y1: tw.y - 34, tgt, t: 0, dur: .4, dmg: d.dmg });
     else if (d.zap) { let cur = tgt, hits = [tgt]; for (let k = 1; k < d.chain; k++) { const nx = live.filter(o => !o.dead && !hits.includes(o) && Math.hypot(o.x - cur.x, o.y - cur.y) < 90)[0]; if (!nx) break; hits.push(nx); cur = nx; }
@@ -90,10 +91,10 @@ function stepBattle(B, T, dt) {
   // the sheriff on the Town Hall steps
   B.sheriffCd = (B.sheriffCd || 0) - dt;
   if (B.sheriffCd <= 0) { let tgt = null, best = 230; live.forEach(r => { const dd = Math.hypot(r.x - HALL.x, r.y - HALL.y); if (!r.dead && dd < best) { best = dd; tgt = r; } });
-    if (tgt) { B.sheriffCd = .8 / (T.deputies || 2); B.shots.push({ kind: 'tracer', x1: HALL.x - 70, y1: HALL.y + 20, x2: tgt.x, y2: tgt.y - 14, life: .07, col: '#fff7c2' }); hurtRobot(B, tgt, 8); } }
+    if (tgt) { B.sheriffCd = .8 / (T.deputies || 2); SFX.gun(HALL.x - 70, 'rifle'); B.shots.push({ kind: 'tracer', x1: HALL.x - 70, y1: HALL.y + 20, x2: tgt.x, y2: tgt.y - 14, life: .07, col: '#fff7c2' }); hurtRobot(B, tgt, 8); } }
   // projectiles
   B.shots.forEach(s => {
-    if (s.kind === 'dyn') { s.t += dt; if (s.t >= s.dur && !s.done) { s.done = true; B.fx.push({ kind: 'boom', x: s.x2, y: s.y2, k: 0, big: false }); B.robots.forEach(r => { if (!r.dead && Math.hypot(r.x - s.x2, r.y - s.y2) <= s.splash) hurtRobot(B, r, s.dmg); }); s.life = 0; } }
+    if (s.kind === 'dyn') { s.t += dt; if (s.t >= s.dur && !s.done) { s.done = true; SFX.boom(s.x2, false); B.fx.push({ kind: 'boom', x: s.x2, y: s.y2, k: 0, big: false }); B.robots.forEach(r => { if (!r.dead && Math.hypot(r.x - s.x2, r.y - s.y2) <= s.splash) hurtRobot(B, r, s.dmg); }); s.life = 0; } }
     else if (s.kind === 'ball') { s.t += dt; if (s.t >= s.dur && !s.done) { s.done = true; if (!s.tgt.dead) hurtRobot(B, s.tgt, s.dmg); B.fx.push({ kind: 'pop', x: s.tgt.x, y: s.tgt.y - 14, k: 0 }); s.life = 0; } }
     else s.life -= dt;
   });

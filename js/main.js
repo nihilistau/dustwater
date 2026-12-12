@@ -44,13 +44,13 @@ function nightfall() {
   const P = G.P, gain = solarGain(P); P.charge = Math.min(P.cap, P.charge + gain);
   if (Object.keys(P.wrecks).length) toast('The town hauls off the battlefield scrap you left behind.');
   P.wrecks = {};
-  G.plan = [{}, {}, {}]; G.screen = 'plan'; G.todTarget = .78; toast(`+${gain} charge from the sun`);
+  G.plan = [{}, {}, {}]; G.screen = 'plan'; G.todTarget = .78; SFX.howl(false); toast(`+${gain} charge from the sun`);
   G.msg = 'Dusk. Assign robots to the three roads. Every robot needs battery charge to wake.'; openCard('plan'); renderAll();
 }
 function launch() {
   const P = G.P; let cost = 0;
   for (let l = 0; l < 3; l++) ROBOT_ORDER.forEach(k => { const n = G.plan[l][k] || 0; cost += n * ROBOTS[k].charge; P.robots[k] -= n; });
-  P.charge -= cost; closeCard(); G.battle = newBattle(G.plan, G.town); G.screen = 'night'; G.todTarget = 1; G.speed = 1;
+  P.charge -= cost; closeCard(); G.battle = newBattle(G.plan, G.town); G.screen = 'night'; G.todTarget = 1; G.speed = 1; if (!G.battle.report.none) SFX.whistle();
   G.msg = G.battle.report.none ? 'The machines stay in the mine tonight. The town watches the dark and waits.' : 'The robots roll out into the dark. Recall them before they are all scrap, if you must.';
   renderAll();
 }
@@ -78,22 +78,22 @@ function scavenge(key) {
   if (S.field) { Object.assign(got, P.wrecks); P.wrecks = {}; }
   else S.loot.forEach(([k, a, b]) => { const n = a + Math.floor(Math.random() * (b - a + 1)); if (n) got[k] = (got[k] || 0) + n; });
   Object.keys(got).forEach(k => P.parts[k] += got[k]);
-  P.slots--; G.town.paranoia = clamp(G.town.paranoia + S.risk, 0, 100);
+  P.slots--; G.town.paranoia = clamp(G.town.paranoia + S.risk, 0, 100); SFX.dig();
   const s = Object.keys(got).map(k => `${got[k]} ${PARTS[k].name}`).join(', ') || 'nothing but sand';
   G.msg = `${S.name}: found ${s}.` + (S.risk >= 10 ? ' Somebody in town saw a robot by the tracks...' : ''); toast('Found ' + s);
   renderAll();
 }
-function buildRobot(k) { const P = G.P, d = ROBOTS[k]; if (!canAfford(d.cost, P.parts)) return; pay(d.cost, P.parts); P.robots[k]++; toast(`${d.name} assembled!`); G.msg = `The workshop clanks. A new ${d.name} blinks awake.`; renderAll(); }
+function buildRobot(k) { const P = G.P, d = ROBOTS[k]; if (!canAfford(d.cost, P.parts)) return; pay(d.cost, P.parts); P.robots[k]++; SFX.build(); toast(`${d.name} assembled!`); G.msg = `The workshop clanks. A new ${d.name} blinks awake.`; renderAll(); }
 function buildPower(kind) {
   const P = G.P;
   if (kind === 'panel') { const c = { glass: 2, wire: 1 }; if (!canAfford(c, P.parts) || P.panels >= 12) return; pay(c, P.parts); P.panels++; toast('New solar panel bolted to the hill'); }
   else { const c = { scrap: 3, wire: 2 }; if (!canAfford(c, P.parts)) return; pay(c, P.parts); P.cap += 20; toast('Battery bank expanded (+20)'); }
-  renderAll();
+  SFX.build(); renderAll();
 }
 function cheapestRobot(P) { return ['roller', 'scrapper', 'boomer', 'driller', 'gatling', 'sparky'].find(k => P.robots[k] > 0); }
 function scout(lane) {
   const P = G.P, T = G.town, k = cheapestRobot(P); if (P.slots < 1 || !k) return;
-  P.slots--; P.robots[k]--;
+  P.slots--; P.robots[k]--; SFX.whirr(160); setTimeout(() => SFX.gun(700, 'rifle'), 900);
   T.towers.forEach(t => { if (t.lane === lane) t.seen = true; }); if (T.bars[lane]) T.bars[lane].seen = true;
   T.paranoia = clamp(T.paranoia + 3, 0, 100);
   const n = T.towers.filter(t => t.lane === lane).length;
@@ -102,7 +102,7 @@ function scout(lane) {
 }
 function tap() {
   const P = G.P, T = G.town; if (P.slots < 1 || P.parts.scrap < 1) return;
-  P.slots--; P.parts.scrap--;
+  P.slots--; P.parts.scrap--; SFX.morse();
   const tg = telegram(T); const chance = .15 + .1 * T.taps; T.taps++;
   let note = '';
   if (!T.knowsTap && Math.random() < chance) { T.knowsTap = true; T.paranoia = clamp(T.paranoia + 8, 0, 100); if (Math.random() < .5) note = 'The line crackled strangely as you hung up. Did someone hear the splice?'; }
@@ -196,7 +196,7 @@ bar.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b || b.disabled) return; const a = b.dataset.a;
   if (a === 'card') openCard(b.dataset.k); else if (a === 'nightfall') { closeCard(); nightfall(); }
   else if (a === 'speed') { G.speed = G.speed >= 3 ? 1 : G.speed + 1; renderBar(); }
-  else if (a === 'recall' && G.battle) { recallAll(G.battle); }
+  else if (a === 'recall' && G.battle) { recallAll(G.battle); SFX.recall(); }
 });
 
 // ---------- Modals: menu, how-to, gazette, end ----------
@@ -219,13 +219,14 @@ function showHowTo() {
 }
 function showGazette(gz, dateStr, cb) {
   modal.className = ''; modal.classList.remove('hidden');
+  if (G.screen !== 'end') SFX.dawn();
   modal.innerHTML = `<div class="paper"><div class="mast">The Dustwater Gazette</div><div class="dateline"><span>${dateStr}</span><span>Price 5¢</span><span>Town mood: ${gz.mood}</span></div>
     <div class="head">${gz.head}</div><div class="deck">${gz.deck}</div><div class="cols">${gz.body.map(p => `<p>${p}</p>`).join('')}<div class="ad">${gz.ad}</div></div>
     <div class="foot"><button class="btn" data-a="gz">${G.screen === 'end' ? 'Play again' : 'Start the day ☀'}</button></div></div>`;
   G.gzCb = cb;
 }
 function victory() {
-  G.todTarget = .2; renderHUD(); bar.innerHTML = '';
+  G.todTarget = .2; renderHUD(); bar.innerHTML = ''; setTimeout(() => SFX.fanfare(), 1200);
   setTimeout(() => showGazette({ head: 'DUSTWATER ABANDONED', deck: `Town Hall falls on Night ${G.night + 1}; citizens board the eastbound train`, body: [
     'The last edition of this newspaper is being printed by hand on the platform. The Town Hall is a heap of bricks with a drill sticking out of it, and the machines have been seen calmly sweeping the main street.',
     'Mayor Pennywhistle, boarding the 6:15, said only: "They didn\'t even want the silver. They just wanted us gone." Sheriff Colt declined to comment and has taken up farming.',
@@ -233,7 +234,7 @@ function victory() {
     ad: 'FOR SALE: one town, slightly used. No reasonable offer refused.', mood: 'Gone' }, 'Final Edition', () => showMenu()), 1600);
 }
 function defeat() {
-  G.todTarget = 0; bar.innerHTML = '';
+  G.todTarget = 0; bar.innerHTML = ''; SFX.bugle();
   showGazette({ head: 'THE CAVALRY ARRIVES!', deck: 'Troopers drive the machines into the old mine and seal it with dynamite', body: [
     `After ${LAST_NIGHT} nights of clanking terror, the 6:15 from Fort Bridger pulled in with forty troopers, two cannons and a great deal of confidence. By noon the mine entrance was a wall of rubble.`,
     'Mayor Pennywhistle declared victory "on behalf of civilisation, silver, and the Town Hall, which is fine, thank you." A celebration is planned at the saloon.',
@@ -248,6 +249,11 @@ modal.addEventListener('click', e => {
   else if (a === 'gz') { const cb = G.gzCb; G.gzCb = null; modal.classList.add('hidden'); cb && cb(); }
 });
 $('skip').addEventListener('click', () => { if (G.screen === 'intro') { G.screen = 'gazette'; firstMorning(); } });
+// sound: a click for every button, M or the speaker button to mute
+addEventListener('click', e => { if (e.target.closest('.btn')) SFX.click(); }, true);
+const muteBtn = $('mute'); const showMute = () => { muteBtn.textContent = SFX.muted ? '🔇' : '🔊'; muteBtn.title = SFX.muted ? 'Sound off (M)' : 'Sound on (M)'; }; showMute();
+muteBtn.addEventListener('click', () => { SFX.toggle(); showMute(); });
+addEventListener('keydown', e => { if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey) { SFX.toggle(); showMute(); } });
 addEventListener('keydown', e => { if (e.key === 'Escape') { if (G.screen === 'intro') { G.screen = 'gazette'; firstMorning(); } else if (G.cardKind && G.cardKind !== 'plan') closeCard(); } });
 
 // ---------- Loop ----------
@@ -255,7 +261,7 @@ let last = performance.now(), lastHud = 0;
 function frame(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now; G.t += dt;
   G.tod += (G.todTarget - G.tod) * Math.min(1, dt * 1.2);
-  shakeAmt *= .88;
+  shakeAmt *= .88; SFX.tick(G.tod, dt, G.screen === 'night');
   ctx.save(); if (shakeAmt > .3) ctx.translate((Math.random() - .5) * shakeAmt, (Math.random() - .5) * shakeAmt);
   if (G.screen === 'menu') drawMenuBg(ctx, G.t);
   else if (G.screen === 'intro') {

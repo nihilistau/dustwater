@@ -72,3 +72,4 @@ h1,h2,h3,.western{font-family:'Rye',Georgia,serif;font-weight:normal;margin:0}
 #toast{position:absolute;left:50%;top:76px;transform:translateX(-50%);pointer-events:none;display:flex;flex-direction:column;gap:6px;align-items:center}
 #toast div{background:#2b1a10;color:#ffe9b0;border-radius:12px;padding:5px 14px;font-size:20px;animation:pop 3.2s forwards}
 @keyframes pop{0%{opacity:0;transform:translateY(-8px)}8%{opacity:1;transform:none}80%{opacity:1}100%{opacity:0}}
+#mute{position:absolute;right:14px;top:72px;font-size:18px;padding:2px 8px}

@@ -28,6 +28,7 @@ It's 1879, and a silver boomtown digs a little too deep. Behind the rock is a se
 ## Files
 - `index.html`, `style.css`: the page and the cartoon UI
 - `js/art.js`: all the procedural cartoon drawing (sky, ground, town, towers, robots, effects)
+- `js/audio.js`: all the sound, synthesised with WebAudio (gunfire, explosions, clanks, the mine whistle, coyotes, crickets, wind). Press **M** or the speaker button to mute.
 - `js/data.js`: robots, towers, sites, weather and lane geometry
 - `js/town.js`: town AI (learning, building), telegraph intercepts, the Gazette
 - `js/battle.js`: night simulation and the battlefield renderer
