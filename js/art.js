@@ -163,19 +163,32 @@ function drawBuilding(c, b, st, t) {
     if (st && st.hit > 0) { c.globalAlpha = st.hit * 3; rr(c, b.x - b.w / 2, b.y - b.h + 14, b.w, b.h - 14, 3); c.fillStyle = '#fff'; c.fill(); c.globalAlpha = 1; }
     return;
   }
-  // a husk: broken walls, the sign hanging by one nail, smoke
-  const x = b.x - b.w / 2, y = b.y - b.h * .55, r = rng(b.x + 7), dark = mix(b.col, '#2b1a10', .55);
-  shadow(c, b.x, b.y + 2, b.w * .6, 7);
-  const top = [[x, b.y], [x, y + 6]]; for (let i = 1; i < 6; i++) top.push([x + b.w * i / 6, y + r() * 22 - 4]); top.push([x + b.w, y + 14], [x + b.w, b.y]);
-  poly(c, top, dark, 3);
-  line(c, x + 6, y + 10, x + b.w * .7, b.y - 6, 5, '#3a2616'); line(c, x + b.w * .3, b.y - 4, x + b.w - 4, y + 18, 5, '#4a301c'); // fallen beams
-  c.save(); c.translate(b.x - b.w * .2, y - 2); c.rotate(.45); rr(c, -2, 0, b.w * .55, 16, 2); ink(c, mix(b.col, '#ffffff', .1), 2.5); txt(c, b.sign, b.w * .26, 8, 10, INK, "'Rye', serif"); c.restore();
-  if (st.repairing) { // scaffolding: the town is rebuilding it
-    line(c, x - 4, b.y, x - 4, y - 18, 3, '#c9a46a'); line(c, x + b.w + 4, b.y, x + b.w + 4, y - 18, 3, '#c9a46a');
-    line(c, x - 8, y - 6, x + b.w + 8, y - 6, 3, '#c9a46a'); line(c, x - 6, b.y - 20, x + b.w + 6, b.y - 20, 3, '#c9a46a');
+  // a husk, nearly as big as the building was: the left wall still stands to the false front, the right side has
+  // fallen in, the windows are burnt out, rubble spills over the porch, the sign hangs by one nail, and it smokes
+  const x = b.x - b.w / 2, top = b.y - b.h - 4, r = rng(b.x + 7), dark = mix(b.col, '#2b1a10', .5), char = '#2b1a10';
+  shadow(c, b.x, b.y + 4, b.w * .75, 9);
+  const prof = [[x - 4, b.y], [x - 4, top + 6], [x + 10, top + 6], [x + 14, top - 2], [x + b.w * .32, top + 2]];
+  for (let i = 1; i <= 5; i++) { const f = i / 5; prof.push([x + b.w * (.32 + .68 * f) + (i < 5 ? r() * 6 - 3 : 4), top + 10 + f * b.h * .45 + (i % 2 ? -10 : 8) * r()]); }
+  prof.push([x + b.w + 4, b.y]);
+  poly(c, prof, dark, 3);
+  // burnt-out windows and doorway
+  [[x + 8, top + 30], [x + b.w - 24, top + 30 + b.h * .3]].forEach(([wx, wy], k) => { if (wy < b.y - 18) { rr(c, wx, wy, 16, 14, 2); c.fillStyle = char; c.fill(); line(c, wx + 2, wy + 12, wx + 14, wy + 2, 2, '#6b4224'); } });
+  rr(c, b.x - 9, b.y - 24, 18, 24, 2); c.fillStyle = char; c.fill();
+  // fallen beams across the front
+  line(c, x + 4, top + 22, x + b.w * .8, b.y - 8, 6, '#3a2616'); line(c, x + b.w * .25, b.y - 6, x + b.w + 2, top + b.h * .45, 6, '#4a301c'); line(c, x + b.w * .55, top + 18, x + b.w * .62, b.y - 2, 4, '#3a2616');
+  // rubble spilling past the porch
+  for (let i = 0; i < 7; i++) rock(c, x - 6 + r() * (b.w + 12), b.y + 4 - r() * 6, 5 + r() * 7);
+  // the sign, hanging by one nail off the false front
+  c.save(); c.translate(x + 2, top + 2); c.rotate(.5); rr(c, 0, -2, b.w * .7, 18, 2); ink(c, mix(b.col, '#ffffff', .1), 2.5); txt(c, b.sign, b.w * .35, 7, 12, INK, "'Rye', serif"); c.restore();
+  circ(c, x + 3, top + 1, 2.5, '#888', 1.5);
+  if (st.repairing) { // scaffolding to full height: the town is rebuilding it
+    const sc = '#c9a46a';
+    line(c, x - 8, b.y + 2, x - 8, top - 14, 3, sc); line(c, x + b.w / 2, b.y + 2, x + b.w / 2, top - 14, 3, sc); line(c, x + b.w + 8, b.y + 2, x + b.w + 8, top - 14, 3, sc);
+    [top - 6, top + b.h * .4, b.y - 18].forEach(yy => line(c, x - 12, yy, x + b.w + 12, yy, 3, sc));
+    line(c, x - 8, b.y - 18, x + b.w / 2, top + b.h * .4, 2, sc); line(c, x + b.w / 2, b.y - 18, x + b.w + 8, top + b.h * .4, 2, sc);
   }
-  for (let i = 0; i < 6; i++) { const ph = (t * .25 + i / 6) % 1, sx = b.x + Math.sin(t * .7 + i * 2.3) * 8 + ph * 18, sy = y - ph * 70;
-    c.globalAlpha = (1 - ph) * .55; circ(c, sx, sy, 5 + ph * 12, i % 2 ? '#6b5d55' : '#857468', 1.5); }
+  for (let i = 0; i < 8; i++) { const ph = (t * .22 + i / 8) % 1, sx = b.x + b.w * .15 + Math.sin(t * .7 + i * 2.3) * 10 + ph * 24, sy = top + b.h * .3 - ph * 95;
+    c.globalAlpha = (1 - ph) * .6; circ(c, sx, sy, 7 + ph * 16, i % 2 ? '#6b5d55' : '#857468', 1.5); }
   c.globalAlpha = 1;
 }
 function drawWindows(c, tod, bl) {
