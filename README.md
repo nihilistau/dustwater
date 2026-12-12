@@ -36,3 +36,4 @@ It's 1879, and a silver boomtown digs a little too deep. Behind the rock is a se
 - `js/intro.js`: the 6-scene intro cutscene and the menu background
 - `js/main.js`: screens, UI, the game loop
 - `DESIGN.md`: design notes, balance numbers and next ideas
+- `sim/`: headless balance simulator (`node sim/sim.js`), see `sim/README.md`

@@ -13,17 +13,19 @@ The core pillars came out of the original brainstorm:
 - Barricades go on threatened lanes (from Night 3 they go anywhere). Barricade HP is 170 + 12·night.
 - Feints work because memory decays by half each night.
 
-## Balance (headless sim in this session, 40 games per strategy)
-- "Naive" (send everything every night down the least-defended road, never hold back): 0% wins.
-- "Bank it" (hold until the battery is full, then all-in on the weakest road): ~35% wins, around Nights 5–8.
-- A human using feints, recall, salvage and scouting should do better. The town outscales you after about Night 8, which is intentional.
-- Key knobs: Hall 1800 HP and armour ×0.7 (`B.hallArmor`), deputies `3 + night/2` firing from the Hall (range 230), `SOLAR_PER_PANEL = 4`, Hall regen 60/day.
+## Balance (see sim/README.md)
+- `node sim/sim.js` plays the real town AI and battle code with scripted bots. Results from 12 Dec 2026, 300 games each:
+  - Naive: 0%. "Bank it": 0%. The best bot found (bank, finish off a hurt Hall, Tumbleweed-heavy): ~2%.
+  - The old figure ("bank it" wins ~35%) came from an earlier bot that wasn't saved, and no bot tried here comes close.
+- Every win comes from the first big wave around Night 4–5. After that the town outbuilds the bot, so the Cavalry deadline rarely decides anything.
+- A human using feints, recall, salvage and scouting should do better than the bots, but the curve looks too steep.
+- Key knobs: Hall 1800 HP and armour ×0.7 (`B.hallArmor`), deputies `3 + night/2` firing from the Hall (range 230), `SOLAR_PER_PANEL = 4`, Hall regen 60/day, town budget `70 + 26·night + paranoia/3`.
 
 ## Rail sabotage (RAIL in js/data.js, sabotage() in js/main.js)
 - A day action: ☀ plus dynamite. **Trestle** (2 dynamite): `T.lastNight` +1, max +3; the town pays 25 for repairs at the next dawn. **Derail** (1 dynamite): seizes the Denver crates if a shipment is in transit (4 scrap, 2 gears, 2 dynamite, 40% chance of a Gatling barrel); otherwise ordinary freight (a few scrap, wire, gears).
 - Denver crates now travel by rail. The town orders them at dawn when paranoia > 60 (and a second time above 80, from Night 6), and they arrive at the next dawn (+70 budget). That leaves one day to derail them. The telegraph reports the order; a town that knows you're tapping may send a fake one as bait.
 - Rail guard: ambush chance = 15% x jobs so far (max 60%). An ambush wastes the dynamite and costs your cheapest robot.
-- Not balance-tested yet. Delaying the Cavalry also gives the town more dawns to build, so it's a trade, not a free win.
+- Simulated (sim/README.md): delaying the Cavalry doesn't help, because the bots have lost the arms race well before the deadline. Derailing seizes about a third of shipments, but the daily telegraph splicing costs more scavenging than it gains.
 
 ## Sound (js/audio.js)
 - Everything is synthesised; there are no audio files. The context starts on the first click or key press (browser rule).

@@ -1,0 +1,158 @@
+'use strict';
+// Headless balance simulator for Dustwater.
+// It loads the game's own rules (art.js for geometry, data.js, town.js, battle.js) into a sandbox, so the
+// town AI and the night battles are the real thing. The day/night flow from js/main.js is mirrored here,
+// because main.js is tied to the page. If you change a rule in main.js (scavenging, nightfall, launch,
+// endNight, tap, sabotage), change it here too.
+//
+// Usage: node sim/sim.js [games per strategy, default 200] [seed, default 1] [strategy names...]
+const fs = require('fs'), path = require('path'), vm = require('vm');
+
+// ---------- load the game rules ----------
+let SOURCES = null;
+function loadGame(seed) {
+  const files = SOURCES || (SOURCES = ['art.js', 'data.js', 'town.js', 'battle.js'].map(f => fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8')));
+  const exportsList = 'newTown townDawn telegram gazette newBattle stepBattle LANES TOWERS ROBOTS ROBOT_ORDER SITES WEATHER SOLAR_PER_PANEL LAST_NIGHT RAIL BARRICADE clamp'.split(' ');
+  // Sound is a no-op here; every SFX.x() call just returns.
+  const ctx = vm.createContext({ SFX: new Proxy({}, { get: () => () => { } }), console });
+  vm.runInContext(`Math.random = (() => { let s = ${seed >>> 0 || 1}; return () => { s ^= s << 13; s >>>= 0; s ^= s >> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; })();`, ctx);
+  return vm.runInContext(files.join('\n;\n') + `\n;({ ${exportsList.join(', ')}, rand: () => Math.random() })`, ctx);
+}
+
+// ---------- a player bot ----------
+// opts.bank: hold the robots until the battery is (nearly) full, then go all-in. Otherwise attack every night.
+// opts.trestle: 'late' blows the trestle when the Cavalry is close, 'asap' whenever it can.
+// opts.derail: splice the telegraph each day and derail the train when a telegram mentions Denver crates.
+function playGame(g, opts) {
+  const { RAIL, ROBOTS, SITES, WEATHER, LANES, TOWERS } = g, R = g.rand;
+  const P = { day: 1, parts: { scrap: 4, gear: 1, wire: 2, glass: 1, dynamite: 1, barrel: 0, coil: 0 }, robots: { roller: 2, scrapper: 3, driller: 0, boomer: 0, gatling: 0, sparky: 0 },
+    panels: 3, cap: 40, charge: 10, weather: WEATHER[0], wrecks: {} };
+  const T = g.newTown(); let night = 0;
+  const st = { hallDmg: 0, lowestHall: 1, trestles: 0, derailCrates: 0, derailFreight: 0, ambushes: 0, cratesArrived: 0, taps: 0, launches: 0 };
+  const can = c => Object.keys(c).every(k => (P.parts[k] || 0) >= c[k]), pay = c => Object.keys(c).forEach(k => P.parts[k] -= c[k]);
+  const cheapest = () => ['roller', 'scrapper', 'boomer', 'driller', 'gatling', 'sparky'].find(k => P.robots[k] > 0);
+  const roll = () => { const tot = WEATHER.reduce((a, w) => a + w.w, 0); let r = R() * tot; for (const w of WEATHER) if ((r -= w.w) < 0) return w; return WEATHER[0]; };
+  const reserve = () => (opts.trestle ? 2 : 0) + (opts.derail ? 1 : 0);
+
+  // mirrors scavenge() in main.js
+  function scavenge(key) {
+    const S = SITES[key], got = {};
+    if (S.field) { Object.assign(got, P.wrecks); P.wrecks = {}; }
+    else S.loot.forEach(([k, a, b]) => { const n = a + Math.floor(R() * (b - a + 1)); if (n) got[k] = (got[k] || 0) + n; });
+    Object.keys(got).forEach(k => P.parts[k] += got[k]); T.paranoia = g.clamp(T.paranoia + S.risk, 0, 100);
+  }
+  // mirrors tap() in main.js; returns the telegram text
+  function tap() {
+    P.parts.scrap--; const tg = g.telegram(T), chance = .15 + .1 * T.taps; T.taps++; st.taps++;
+    if (!T.knowsTap && R() < chance) { T.knowsTap = true; T.paranoia = g.clamp(T.paranoia + 8, 0, 100); }
+    return tg.text;
+  }
+  // mirrors sabotage() in main.js
+  function sabotage(kind) {
+    pay(RAIL[kind].cost);
+    const caught = R() < Math.min(RAIL.guardMax, RAIL.guardStep * T.railJobs); T.railJobs++;
+    if (caught) { const k = cheapest(); if (k) P.robots[k]--; T.paranoia = g.clamp(T.paranoia + 6, 0, 100); T.news.push('foiled'); st.ambushes++; return; }
+    if (kind === 'trestle') { T.lastNight++; T.repairs += RAIL.repairCost; T.paranoia = g.clamp(T.paranoia + 10, 0, 100); T.news.push('trestle'); st.trestles++; return; }
+    const got = {};
+    if (T.shipment) { Object.assign(got, RAIL.denverLoot); if (R() < RAIL.barrelChance) got.barrel = 1; T.shipment = null; T.news.push('derail'); T.paranoia = g.clamp(T.paranoia + 15, 0, 100); st.derailCrates++; }
+    else { RAIL.freight.forEach(([k, a, b]) => { const n = a + Math.floor(R() * (b - a + 1)); if (n) got[k] = n; }); T.news.push('freight'); T.paranoia = g.clamp(T.paranoia + 8, 0, 100); st.derailFreight++; }
+    Object.keys(got).forEach(k => P.parts[k] += got[k]);
+  }
+
+  function day() {
+    let slots = 3;
+    if (opts.derail && slots && P.parts.scrap >= 1) { slots--; const text = tap();
+      if (/DENVER/.test(text) && slots && P.parts.dynamite >= 1) { slots--; sabotage('derail'); } }
+    const delayed = T.lastNight - g.LAST_NIGHT;
+    if (opts.trestle && slots && delayed < RAIL.maxDelay && P.parts.dynamite >= 2 && (opts.trestle === 'asap' || night >= T.lastNight - 3)) { slots--; sabotage('trestle'); }
+    // Scavenging: the battlefield when there's salvage, otherwise the Deep Mine (the town never notices),
+    // with a quiet Junkyard trip only when glass or scrap runs short (opts.scav = 'junk' always uses the Junkyard).
+    while (slots-- > 0) {
+      if (Object.keys(P.wrecks).some(k => P.wrecks[k] > 0)) scavenge('field');
+      else if (opts.scav === 'junk' || (P.parts.glass < 2 && P.panels < 8) || P.parts.scrap < 2) scavenge('junk');
+      else if (opts.scav === 'rail' && P.parts.gear < 1 && slots === 0) scavenge('rail'); // one noisy trip for gears
+      else scavenge('mine');
+    }
+    // the workshop: panels first, then the best robots the parts allow
+    for (let guard = 0; guard < 40; guard++) {
+      if (P.panels < 8 && can({ glass: 2, wire: 1 })) { pay({ glass: 2, wire: 1 }); P.panels++; continue; }
+      if (opts.battery !== false && P.cap < (opts.maxCap || 80) && P.panels >= 5 && can({ scrap: 3, wire: 2 })) { pay({ scrap: 3, wire: 2 }); P.cap += 20; continue; }
+      // opts.mix: 'boom' (default) spends dynamite on Boomers; 'rush' keeps a few Boomers to crack towers
+      // and puts copper into Tumbleweeds, which ignore towers and run for the Hall.
+      const order = opts.mix === 'rush' ? ['gatling', 'sparky', 'driller', 'roller', 'boomer', 'scrapper'] : ['gatling', 'sparky', 'driller', 'boomer', 'scrapper'];
+      const k = order.find(r => can(ROBOTS[r].cost) && (r !== 'boomer' || (P.parts.dynamite > reserve() && (opts.mix !== 'rush' || P.robots.boomer < 6)))
+        && (r !== 'roller' || P.panels >= 8 || P.parts.wire >= 2));
+      if (k) { pay(ROBOTS[k].cost); P.robots[k]++; continue; }
+      break;
+    }
+  }
+  // the lane with the least firepower (the bot cheats and sees every tower)
+  function weakestLane() {
+    const score = [0, 1, 2].map(l => T.towers.filter(t => t.lane === l).reduce((a, t) => a + t.hp * TOWERS[t.type].dmg / TOWERS[t.type].rate / 100, 0) + (T.bars[l] ? T.bars[l].hp / 4 : 0));
+    return score.indexOf(Math.min(...score));
+  }
+  function nightPlan() {
+    const plan = [{}, {}, {}];
+    const last = night + 1 >= T.lastNight;
+    // Bank until the battery is (nearly) full, unless the Hall is already badly hurt: then finish it off.
+    const finish = opts.finish !== false && T.hallHp < T.hallMax * .5 && P.charge >= 25;
+    if (opts.bank && P.charge < P.cap * .95 && !last && !finish) return plan;
+    const lane = weakestLane(); let charge = P.charge;
+    ['gatling', 'sparky', 'driller', 'boomer', 'scrapper', 'roller'].forEach(k => {
+      while ((plan[lane][k] || 0) < P.robots[k] && charge >= ROBOTS[k].charge) { plan[lane][k] = (plan[lane][k] || 0) + 1; charge -= ROBOTS[k].charge; }
+    });
+    return plan;
+  }
+
+  while (true) {
+    day();
+    // nightfall
+    P.charge = Math.min(P.cap, P.charge + Math.round(P.panels * g.SOLAR_PER_PANEL * P.weather.f)); P.wrecks = {};
+    // launch
+    const plan = nightPlan(); let cost = 0;
+    for (let l = 0; l < 3; l++) Object.keys(plan[l]).forEach(k => { cost += plan[l][k] * ROBOTS[k].charge; P.robots[k] -= plan[l][k]; });
+    P.charge -= cost; if (cost) st.launches++;
+    const B = g.newBattle(plan, T);
+    for (let i = 0; i < 20 * 300 && !B.over; i++) g.stepBattle(B, T, .05);
+    // endNight
+    B.robots.forEach(r => { if (!r.dead) B.returned[r.type] = (B.returned[r.type] || 0) + 1; });
+    Object.keys(B.returned).forEach(k => P.robots[k] += B.returned[k]);
+    P.wrecks = B.wrecks; st.hallDmg += B.report.hallDmg; st.lowestHall = Math.min(st.lowestHall, T.hallHp / T.hallMax);
+    if (B.won) return { won: true, night: night + 1, ...st, delay: T.lastNight - g.LAST_NIGHT };
+    night++;
+    if (night >= T.lastNight) return { won: false, night, ...st, delay: T.lastNight - g.LAST_NIGHT };
+    P.weather = roll(); P.day = night + 1;
+    const hadShipment = !!T.shipment;
+    g.townDawn(T, night, B.report, P.weather);
+    if (hadShipment && !T.shipment) st.cratesArrived++;
+    g.gazette(T, night, B.report, P); // clears the town's news, as the real game does
+  }
+}
+
+// ---------- run ----------
+// 'best' is the strongest bot found so far: bank charge, finish off a hurt Hall, Tumbleweed-heavy, one Rail Yard trip for gears.
+const BEST = { bank: true, mix: 'rush', scav: 'rail' };
+const STRATEGIES = {
+  naive: { bank: false },
+  bank: { bank: true },
+  best: BEST,
+  'best+trestle-late': { ...BEST, trestle: 'late' },
+  'best+trestle-asap': { ...BEST, trestle: 'asap' },
+  'best+derail': { ...BEST, derail: true },
+  'best+both': { ...BEST, trestle: 'late', derail: true },
+};
+if (require.main === module) {
+  const n = +process.argv[2] || 200, seed = +process.argv[3] || 1, names = process.argv.slice(4).length ? process.argv.slice(4) : Object.keys(STRATEGIES);
+  const pct = x => (100 * x).toFixed(0).padStart(3) + '%', avg = (a, f) => a.length ? (a.reduce((s, r) => s + f(r), 0) / a.length) : 0;
+  console.log(`${n} games per strategy, seed ${seed}\n`);
+  const cols = [['strategy', 18], ['wins', 6], ['±', 5], ['win night', 10], ['hall dmg', 9], ['lowest hall', 12], ['delay', 6], ['crates seized', 14], ['freight', 8], ['ambushes', 9], ['crates arrived', 14]];
+  console.log(cols.map(([h, w]) => h.padEnd(w)).join(' '));
+  names.forEach(name => {
+    const res = []; for (let i = 0; i < n; i++) res.push(playGame(loadGame(seed * 100003 + i), STRATEGIES[name]));
+    const wins = res.filter(r => r.won), p = wins.length / n, se = Math.sqrt(p * (1 - p) / n) * 1.96; // 95% margin
+    const row = [name, pct(p), pct(se), wins.length ? avg(wins, r => r.night).toFixed(1) : '-', avg(res, r => r.hallDmg).toFixed(0), pct(avg(res, r => r.lowestHall)),
+      avg(res, r => r.delay).toFixed(1), avg(res, r => r.derailCrates).toFixed(2), avg(res, r => r.derailFreight).toFixed(1), avg(res, r => r.ambushes).toFixed(1), avg(res, r => r.cratesArrived).toFixed(2)];
+    console.log(row.map((v, i) => String(v).padEnd(cols[i][1])).join(' '));
+  });
+}
+module.exports = { loadGame, playGame, STRATEGIES };
