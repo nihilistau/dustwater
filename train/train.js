@@ -23,15 +23,23 @@ if (!isMainThread) {
 }
 
 const RUN = +process.argv[2] || 5, PAIRS = +process.argv[3] || 10, PER = +process.argv[4] || 3;
-const SIZE = 18 * 12 + 12 + 12 * 10 + 10, SIGMA = .12, LR = .06;
+const SIZE = 18 * 12 + 12 + 12 * 7 + 7 + 3 + 3 * 12, SIGMA = .12, LR = .06; // must match BRAIN.size in js/brain.js
 let seedState = 12345; const rnd = () => { seedState ^= seedState << 13; seedState >>>= 0; seedState ^= seedState >> 17; seedState ^= seedState << 5; seedState >>>= 0; return seedState / 4294967296; };
 const gauss = () => { const u = Math.max(1e-9, rnd()), v = rnd(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
 const outFile = path.join(__dirname, '..', 'js', 'brain-weights.js'), logFile = path.join(__dirname, 'log.txt');
 let theta = Array.from({ length: SIZE }, () => gauss() * .1);
 let m = new Array(SIZE).fill(0), v = new Array(SIZE).fill(0), done = 0, base = null; // Adam moments
 const stateFile = path.join(__dirname, 'state.json');
-if (fs.existsSync(stateFile)) { const S = JSON.parse(fs.readFileSync(stateFile, 'utf8')); ({ theta, m, v, done, base } = S); seedState = S.seedState; }
-const saveState = () => fs.writeFileSync(stateFile, JSON.stringify({ theta, m, v, done, base, seedState }));
+if (fs.existsSync(stateFile)) { const S = JSON.parse(fs.readFileSync(stateFile, 'utf8')); ({ theta, m, v, done, base } = S); seedState = S.seedState;
+  if (S.layout !== 'shared-roads') { // a state from the first brain (one output per road): keep its hidden layer and its tower,
+    // barricade and lie outputs, and start the shared road rule at "go where the threat is"
+    const old = theta, H = 12, W1 = 18 * H + H, oldRow = j => old.slice(W1 + j * H, W1 + j * H + H), oldB = j => old[W1 + 10 * H + j];
+    theta = old.slice(0, W1); for (let j = 3; j < 10; j++) theta.push(...oldRow(j)); for (let j = 3; j < 10; j++) theta.push(oldB(j));
+    theta.push(1.5, -.5, -.3); for (let i = 0; i < 3 * H; i++) theta.push(gauss() * .05);
+    m = new Array(SIZE).fill(0); v = new Array(SIZE).fill(0); done = 0; base = null;
+    fs.appendFileSync(path.join(__dirname, 'log.txt'), `--- shared road rule: warm start from the first brain (${old.length} weights) ---\n`);
+  } }
+const saveState = () => fs.writeFileSync(stateFile, JSON.stringify({ theta, m, v, done, base, seedState, layout: 'shared-roads' }));
 const workers = Array.from({ length: Math.max(1, os.cpus().length) }, () => new Worker(__filename));
 let jobs = 0; const pending = new Map();
 workers.forEach(wk => wk.on('message', msg => { pending.get(msg.id)(msg); pending.delete(msg.id); }));

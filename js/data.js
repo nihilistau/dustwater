@@ -128,8 +128,8 @@ const DIFFICULTY = {
   easy: { name: 'Greenhorn', desc: 'A sleepy town: deputies arrive slowly and money is tight.', tuning: { deputiesEvery: 5, budgetPerNight: 20 } },
   normal: { name: 'Prospector', desc: 'The town as intended.', tuning: {} },
   hard: { name: 'Desperado', desc: 'A town that saw you coming: a new deputy every other night.', tuning: { deputiesEvery: 2 } },
-  // the trained town brain (js/brain.js) with a leaner town to make up for it: best bot ~0%, smart bot ~10% (train/calibrate.js)
-  learning: { name: 'Pinkerton', desc: 'A town that learns. Its brain was trained on thousands of simulated sieges, and it lies on the telegraph when it knows you are listening.', tuning: { brain: 1, deputiesEvery: 5, budgetPerNight: 20 } }
+  // the trained town brain (js/brain.js) with a leaner town to make up for it: best bot 3%, smart bot 9% (200 games each)
+  learning: { name: 'Pinkerton', desc: 'A town that learns. Its brain was trained on thousands of simulated sieges, and it lies on the telegraph when it knows you are listening.', tuning: { brain: 1, deputiesBase: 2, deputiesEvery: 5, budgetPerNight: 20 } }
 };
 function applyDifficultyLevel(key) { Object.assign(TUNING, TUNING_BASE, (DIFFICULTY[key] || DIFFICULTY.normal).tuning); }
 

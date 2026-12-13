@@ -3,13 +3,19 @@
 Two additions that make the town feel like it's thinking, with no language model running in the game.
 
 ## 1. The town brain (`js/brain.js`, `js/brain-weights.js`)
-A tiny neural net (18 inputs → 12 hidden → 10 outputs, 358 weights). Each dawn it reads what the town remembers:
+A tiny neural net (18 inputs → 12 hidden → 7 outputs, plus a shared road rule: 358 weights). Each dawn it reads what the town remembers:
 road threat, the robot mix it has seen, paranoia, the night, Hall HP, money, posts per road, barricades, and whether
 it knows the line is tapped. It outputs the town's **intent**:
 - how much to favour each road
 - a preference over Rifle / Dynamite / Gatling / Cannon / Tesla
 - how keen it is on barricades
 - how often to **lie** on the telegraph once it knows you're listening
+
+Roads are scored by **one shared rule applied to each road's own facts** (its threat, its posts, its barricade); the
+hidden layer only sets how much each fact counts tonight. So a road can rank high for what happened on it, never for
+which road it is. The first brain had one output per road and learned to guard Main Road whatever the player did
+(45% of its weight there while the bots sent 19% of their robots that way; its top road matched last night's
+hardest-hit road on only 25% of dawns). With the shared rule it's 38% against 39%, and 100% (`node train/roads.js`).
 
 `townDawn` in `js/town.js` uses these when `TUNING.brain` is 1, and the hand-written rules otherwise. Only the
 **Pinkerton** difficulty turns it on.
@@ -29,7 +35,13 @@ after 4 generations and **0% after 9**, so I stopped there. Run at full strength
 So Pinkerton pairs the brain with a leaner town (`deputiesEvery: 5, budgetPerNight: 20`). There, best wins ~0%,
 best+trestle-prestrike ~3% and smart ~10% (40 games each), which is about Desperado level.
 
-What it learned, from watching it play: it piles defences onto the road you actually used, and it leans hard on
+**Retrained with the shared road rule (Dec 13).** Warm-started from the first brain's hidden layer and tower,
+barricade and lie outputs, then 10 generations. Validation: bots win 0% against it at full strength (15% against the
+hand-written town; the bots have changed since the first run). It was stronger than before on Pinkerton, so Pinkerton
+now also starts with 2 deputies instead of 3: best 3%, smart 9%, best+trestle-prestrike 6% (200 games each).
+`train/state.json` records the layout; an old-layout state is converted on load.
+
+What it learned, from watching it play: it piles defences onto the road you actually used (and eases off once that road is built up), and it leans hard on
 Dynamite and Cannon, since the bots run Tumbleweed-heavy armies. It builds fewer barricades than the hand-written town,
 and it lies about half the time once tapped. All of these are counters to *bot* habits. A human who mixes up armies
 and roads will find it more beatable, so retrain it if you add new bots.
