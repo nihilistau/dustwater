@@ -116,6 +116,7 @@ const TUNING = {
   vetPerNight: .06, // new towers get this much extra HP per night
   crews: 2, // towers the town can build or upgrade per dawn (barricades and Hall work don't count)
   rubbleNights: 3, // a wrecked tower leaves rubble: the town can't build on that slot for this many dawns
+  brain: 0, // 1 = the trained town brain (js/brain.js) picks roads, counters, barricades and lies instead of the hand-written rules
   counterSkill: 1, // chance the town builds the right counter to what it has seen (otherwise a random tower)
   deputiesBase: 3, deputiesEvery: 3 // deputies firing from the Hall: base + night / every. The biggest lever on difficulty by far.
 };
@@ -126,7 +127,9 @@ const DIFFICULTY = {
   // win rates for the simulator's best bot (200 games): easy 38%, normal 19%, hard 10%
   easy: { name: 'Greenhorn', desc: 'A sleepy town: deputies arrive slowly and money is tight.', tuning: { deputiesEvery: 5, budgetPerNight: 20 } },
   normal: { name: 'Prospector', desc: 'The town as intended.', tuning: {} },
-  hard: { name: 'Desperado', desc: 'A town that saw you coming: a new deputy every other night.', tuning: { deputiesEvery: 2 } }
+  hard: { name: 'Desperado', desc: 'A town that saw you coming: a new deputy every other night.', tuning: { deputiesEvery: 2 } },
+  // the trained town brain (js/brain.js) with a leaner town to make up for it: best bot ~0%, smart bot ~10% (train/calibrate.js)
+  learning: { name: 'Pinkerton', desc: 'A town that learns. Its brain was trained on thousands of simulated sieges, and it lies on the telegraph when it knows you are listening.', tuning: { brain: 1, deputiesEvery: 5, budgetPerNight: 20 } }
 };
 function applyDifficultyLevel(key) { Object.assign(TUNING, TUNING_BASE, (DIFFICULTY[key] || DIFFICULTY.normal).tuning); }
 

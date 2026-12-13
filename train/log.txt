@@ -1,0 +1,12 @@
+hand-written town on validation: player wins 30.0%, score 0.783
+gen 1: population player-wins 7.5%, best score 1.209 (46s)
+hand-written town on validation: player wins 30.0%, score 0.783
+gen 1: population player-wins 13.1%, best score 1.165 (28s)
+gen 2: population player-wins 5.0%, best score 1.191 (29s)
+gen 3: population player-wins 8.1%, best score 1.185 (29s)
+gen 4: population player-wins 7.5%, best score 1.217 (28s) | validation: player wins 8.3% (hand-written 30.0%)
+gen 5: population player-wins 3.1%, best score 1.229 (28s) | validation: player wins 0.0% (hand-written 30.0%)
+gen 6: population player-wins 5.0%, best score 1.223 (27s)
+gen 7: population player-wins 2.5%, best score 1.226 (27s)
+gen 8: population player-wins 2.5%, best score 1.214 (27s)
+gen 9: population player-wins 2.5%, best score 1.244 (27s) | validation: player wins 0.0% (hand-written 30.0%)

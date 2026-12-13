@@ -14,8 +14,8 @@ let SOURCES = null, OVERRIDES = {};
 // Change balance numbers for this run without touching the game files: setOverrides({ TUNING: { hallRegen: 30 }, RAIL: { supplyCut: .75 } }).
 function setOverrides(o) { OVERRIDES = o || {}; }
 function loadGame(seed) {
-  const files = SOURCES || (SOURCES = ['art.js', 'data.js', 'town.js', 'battle.js'].map(f => fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8')));
-  const exportsList = 'newTown townDawn telegram gazette newBattle stepBattle LANES TOWERS ROBOTS ROBOT_ORDER SITES WEATHER SOLAR_PER_PANEL LAST_NIGHT RAIL BARRICADE TUNING BLDG BUILDINGS GUARD DIFFICULTY applyDifficultyLevel registerDesign clamp'.split(' ');
+  const files = SOURCES || (SOURCES = ['art.js', 'data.js', 'brain-weights.js', 'brain.js', 'dialogue.js', 'lines.js', 'town.js', 'battle.js'].filter(f => fs.existsSync(path.join(__dirname, '..', 'js', f))).map(f => fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8')));
+  const exportsList = 'newTown townDawn telegram gazette newBattle stepBattle LANES TOWERS ROBOTS ROBOT_ORDER SITES WEATHER SOLAR_PER_PANEL LAST_NIGHT RAIL BARRICADE TUNING BLDG BUILDINGS GUARD DIFFICULTY applyDifficultyLevel registerDesign clamp BRAIN'.split(' ');
   // Sound is a no-op here; every SFX.x() call just returns.
   const ctx = vm.createContext({ SFX: new Proxy({}, { get: () => () => { } }), console });
   vm.runInContext(`Math.random = (() => { let s = ${seed >>> 0 || 1}; return () => { s ^= s << 13; s >>>= 0; s ^= s >> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; })();`, ctx);
