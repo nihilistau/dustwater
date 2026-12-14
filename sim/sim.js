@@ -15,7 +15,7 @@ let SOURCES = null, OVERRIDES = {};
 function setOverrides(o) { OVERRIDES = o || {}; }
 function loadGame(seed) {
   const files = SOURCES || (SOURCES = ['art.js', 'data.js', 'brain-weights.js', 'brain.js', 'dialogue.js', 'lines.js', 'town.js', 'battle.js'].filter(f => fs.existsSync(path.join(__dirname, '..', 'js', f))).map(f => fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8')));
-  const exportsList = 'newTown townDawn telegram gazette newBattle stepBattle LANES TOWERS ROBOTS ROBOT_ORDER SITES WEATHER SOLAR_PER_PANEL LAST_NIGHT RAIL BARRICADE TUNING BLDG BUILDINGS GUARD DIFFICULTY applyDifficultyLevel registerDesign clamp BRAIN'.split(' ');
+  const exportsList = 'newTown townDawn telegram gazette newBattle stepBattle recallAll rally packBattle unpackBattle BATTLE_DT normalizeSave SAVE_VERSION coresForRun LANES TOWERS ROBOTS ROBOT_ORDER SITES WEATHER SOLAR_PER_PANEL LAST_NIGHT RAIL BARRICADE TUNING BLDG BUILDINGS GUARD DIFFICULTY applyDifficultyLevel registerDesign clamp MIRRORS META BRAIN'.split(' ');
   // Sound is a no-op here; every SFX.x() call just returns.
   const ctx = vm.createContext({ SFX: new Proxy({}, { get: () => () => { } }), console });
   vm.runInContext(`Math.random = (() => { let s = ${seed >>> 0 || 1}; return () => { s ^= s << 13; s >>>= 0; s ^= s >> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; })();`, ctx);
@@ -161,7 +161,9 @@ function playGame(g, opts) {
     const tg = targets(plan.lane); if (plan.squad) tg[plan.squad.lane] = plan.squad.key;
     T.sun = P.weather.f; // the town's Tesla Coils run on the day's sunshine too
     const B = g.newBattle(plan, T, tg);
-    for (let i = 0; i < 20 * 300 && !B.over; i++) g.stepBattle(B, T, .05);
+    // Same fixed step as the page (js/battle.js BATTLE_DT). 300s is the old 20Hz × 300s cap.
+    const step = g.BATTLE_DT;
+    for (let i = 0; i < Math.ceil(300 / step) && !B.over; i++) g.stepBattle(B, T, step);
     // endNight
     B.robots.forEach(r => { if (!r.dead) B.returned[r.type] = (B.returned[r.type] || 0) + 1; });
     Object.keys(B.returned).forEach(k => P.robots[k] += B.returned[k]);

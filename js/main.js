@@ -27,19 +27,46 @@ const solarGain = P => Math.round(P.panels * SOLAR_PER_PANEL * P.weather.f);
 function rollWeather() { const tot = WEATHER.reduce((a, w) => a + w.w, 0); let r = Math.random() * tot; for (const w of WEATHER) { if ((r -= w.w) < 0) return w; } return WEATHER[0]; }
 
 // ---------- Save / continue ----------
-// The run is saved in the browser whenever the day screen changes (every day action), so a refresh or a closed tab
-// comes back to the current day. A finished game deletes the save.
+// The run is saved on the day screen, at the moment robots roll out, through the night, and on the morning
+// paper. Refreshing mid-night resumes that fight with the charge already spent — it does not rewind the day.
+// A finished game deletes the save. Older saves (v1) are filled in by normalizeSave.
 const SAVE_KEY = 'dustwater-save';
-function saveGame() { try { localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 1, P: G.P, town: G.town, night: G.night, diff: G.diff, at: Date.now() })); } catch (e) { } }
-function loadSave() { try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); return s && s.v === 1 && s.P && s.town ? s : null; } catch (e) { return null; } }
+function saveGame() {
+  if (!G.P || !G.town) return;
+  let phase = null;
+  if (G.screen === 'day') phase = 'day';
+  else if (G.screen === 'night' && G.battle) phase = 'night';
+  else if (G.screen === 'gazette' && G.pendingGz) phase = 'gazette';
+  else return;
+  const data = { v: SAVE_VERSION, phase, P: G.P, town: G.town, night: G.night, diff: G.diff || 'normal', at: Date.now() };
+  if (phase === 'night') data.battle = packBattle(G.battle);
+  if (phase === 'gazette') { data.gazette = G.pendingGz.gz; data.dateStr = G.pendingGz.date; }
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch (e) { }
+}
+function loadSave() { try { return normalizeSave(JSON.parse(localStorage.getItem(SAVE_KEY))); } catch (e) { return null; } }
 function clearSave() { try { localStorage.removeItem(SAVE_KEY); } catch (e) { } }
-function continueGame() {
-  const s = loadSave(); if (!s) return showMenu();
-  G.P = s.P; G.town = s.town; G.night = s.night; G.diff = s.diff || 'normal'; G.battle = null;
+function adoptRun(s) {
+  G.P = s.P; G.town = s.town; G.night = s.night; G.diff = s.diff || 'normal';
   (G.P.designs || []).forEach(d => { d.key = registerDesign(d.mods, d.name); G.P.robots[d.key] = G.P.robots[d.key] || 0; });
   const wx = w => WEATHER.find(o => o.name === (w && w.name)) || WEATHER[0];
   G.P.weather = wx(G.P.weather); G.P.forecast = (G.P.forecast || [rollWeather(), rollWeather()]).map(wx);
-  G.tod = G.todTarget = 0; modal.classList.add('hidden'); applyDifficulty(); startDay(true);
+  applyDifficulty();
+}
+function continueGame() {
+  const s = loadSave(); if (!s) return showMenu();
+  adoptRun(s); modal.classList.add('hidden'); bar.style.display = 'flex';
+  if (s.phase === 'night' && s.battle) {
+    G.battle = unpackBattle(s.battle); G.battleAcc = 0; G.ending = false; G.speed = 1;
+    G.screen = 'night'; G.tod = G.todTarget = 1;
+    G.msg = G.battle.report.none ? 'The machines stay in the mine tonight. The town watches the dark and waits.' : 'The night goes on from where you left it. The charge is already spent.';
+    renderAll(); return;
+  }
+  if (s.phase === 'gazette' && s.gazette) {
+    G.battle = null; G.screen = 'gazette'; G.tod = G.todTarget = 0.1;
+    G.pendingGz = { gz: s.gazette, date: s.dateStr };
+    showGazette(s.gazette, s.dateStr || 'Morning', () => startDay()); return;
+  }
+  G.battle = null; G.tod = G.todTarget = 0; startDay(true);
 }
 
 // ---------- Tips: a light tutorial ----------
@@ -75,12 +102,15 @@ function saveMeta(m) { try { localStorage.setItem(META_KEY, JSON.stringify(m)); 
 const owns = k => meta().owned.includes(k);
 // Called once when a run ends; returns the cores earned.
 function awardCores(won) {
-  const T = G.town, m = meta(), wrecked = (T.wrecked || 0) + (won && G.battle ? G.battle.report.bldgLost.length : 0), n = (won ? G.night + 1 : G.night) + wrecked + (won ? META.win : 0);
+  const T = G.town, P = G.P, m = meta();
+  // townDawn has not run for this battle (victory and the last night both return first), so count its wrecks here.
+  const pending = G.battle && G.battle.report && G.battle.report.bldgLost ? G.battle.report.bldgLost.length : 0;
+  const n = coresForRun(P.activeNights, T.wrecked, pending, won);
   m.cores += n; m.runs = (m.runs || 0) + 1; saveMeta(m); return n;
 }
 function showMeta() {
   const m = meta(); modal.className = '';
-  modal.innerHTML = `<div class="panel howto"><h2>The Mine Remembers</h2><div class="sub">Every run leaves something behind in the deep works. Memory cores: <b>${m.cores}</b>. You earn 1 for every night you last, 1 for every town building you wreck, and ${META.win} more for a win. Unlocks apply to every new game.</div>`
+  modal.innerHTML = `<div class="panel howto"><h2>The Mine Remembers</h2><div class="sub">Every run leaves something behind in the deep works. Memory cores: <b>${m.cores}</b>. You earn 1 for every night you send robots out, 1 for every town building you wreck, and ${META.win} more for a win. A night spent hiding in the mine banks charge, and nothing else. Unlocks apply to every new game.</div>`
     + Object.keys(META.unlocks).map(k => { const u = META.unlocks[k], have = m.owned.includes(k);
       return `<div class="row"><div class="grow"><div class="name">${u.name}${have ? ' ✓' : ''}</div><div class="desc">${u.desc}</div></div>${have ? '<span class="stat">Owned</span>' : `<button class="btn small" data-a="unlock" data-k="${k}" ${m.cores >= u.cost ? '' : 'disabled'}>${u.cost} cores</button>`}</div>`; }).join('')
     + `<div style="text-align:center;margin-top:8px"><button class="btn" data-a="back">Back</button></div></div>`;
@@ -95,7 +125,7 @@ function applyDifficulty() { applyDifficultyLevel(G.diff || 'normal'); }
 function newGame(withIntro) {
   G.diff = chosenDiff(); applyDifficulty();
   G.P = { day: 1, slots: 3, parts: { scrap: 4, gear: 1, wire: 2, glass: 1, dynamite: 1, barrel: 0, coil: 0 }, robots: { roller: 2, scrapper: 3, driller: 0, boomer: 0, gatling: 0, sparky: 0 },
-    designs: [], panels: 3, cap: 40, charge: 10, weather: WEATHER[0], forecast: [rollWeather(), rollWeather()], barometer: false, wrecks: {}, telegrams: [], lastReport: null };
+    designs: [], panels: 3, cap: 40, charge: 10, weather: WEATHER[0], forecast: [rollWeather(), rollWeather()], barometer: false, wrecks: {}, telegrams: [], lastReport: null, activeNights: 0, owlUsed: false };
   const P = G.P; // the mine remembers
   if (owns('panel')) P.panels++; if (owns('driller')) P.robots.driller++; if (owns('battery')) { P.cap = 60; P.charge = 20; } if (owns('dynamite')) P.parts.dynamite += 3;
   G.town = newTown(); G.night = 0; G.battle = null;
@@ -127,12 +157,13 @@ const standing = lane => BUILDINGS.filter(b => b.lane === lane && !G.town.bldg[b
 function launch() {
   const P = G.P; let cost = 0;
   for (let l = 0; l < 3; l++) ROBOT_ORDER.forEach(k => { const n = G.plan[l][k] || 0; if (!n) return; cost += n * ROBOTS[k].charge; P.robots[k] -= n; });
-  P.charge -= cost; closeCard(); G.town.sun = P.weather.f; G.battle = newBattle(G.plan, G.town, G.targets); G.screen = 'night'; G.todTarget = 1; G.speed = 1; if (!G.battle.report.none) SFX.whistle();
+  P.charge -= cost; closeCard(); G.town.sun = P.weather.f; G.battle = newBattle(G.plan, G.town, G.targets); G.battleAcc = 0; G.ending = false; G.screen = 'night'; G.todTarget = 1; G.speed = 1; if (!G.battle.report.none) SFX.whistle();
   G.msg = G.battle.report.none ? 'The machines stay in the mine tonight. The town watches the dark and waits.' : 'The robots roll out into the dark. Recall them before they are all scrap, if you must.';
   renderAll();
 }
 function endNight() {
   const P = G.P, B = G.battle, T = G.town;
+  if (B.report && !B.report.none) P.activeNights = (P.activeNights || 0) + 1;
   B.robots.forEach(r => { if (!r.dead) B.returned[r.type] = (B.returned[r.type] || 0) + 1; });
   Object.keys(B.returned).forEach(k => P.robots[k] += B.returned[k]);
   P.wrecks = B.wrecks;
@@ -145,7 +176,9 @@ function endNight() {
   townDawn(T, G.night, B.report, P.weather);
   const gz = gazette(T, G.night, B.report, P);
   G.screen = 'gazette'; G.todTarget = 0.1;
-  setTimeout(() => showGazette(gz, `Morning after Night ${G.night}`, () => startDay()), 700);
+  G.pendingGz = { gz, date: `Morning after Night ${G.night}` };
+  saveGame();
+  setTimeout(() => showGazette(gz, G.pendingGz.date, () => startDay()), 700);
 }
 
 // ---------- Day actions ----------
@@ -306,7 +339,7 @@ card.addEventListener('click', e => {
 });
 
 // ---------- HUD + bar ----------
-function renderAll() { renderHUD(); renderBar(); if (G.cardKind) renderCard(); if (G.screen === 'day') saveGame(); maybeTip(); }
+function renderAll() { renderHUD(); renderBar(); if (G.cardKind) renderCard(); saveGame(); maybeTip(); }
 function renderHUD() {
   const P = G.P, T = G.town; if (!P) return;
   const parts = PART_ORDER.filter(k => P.parts[k] > 0 || ['scrap', 'gear', 'wire', 'glass', 'dynamite'].includes(k)).map(k => `<span class="chip" title="${PARTS[k].name}"><b style="background:${PARTS[k].col}"></b>${P.parts[k]}</span>`).join('');
@@ -337,7 +370,7 @@ bar.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b || b.disabled) return; const a = b.dataset.a;
   if (a === 'card') openCard(b.dataset.k); else if (a === 'nightfall') { closeCard(); nightfall(); }
   else if (a === 'speed') { G.speed = G.speed >= 3 ? 1 : G.speed + 1; renderBar(); }
-  else if (a === 'recall' && G.battle) { recallAll(G.battle); SFX.recall(); }
+  else if (a === 'recall' && G.battle && !G.battle.over) { recallAll(G.battle); SFX.recall(); saveGame(); }
 });
 
 // ---------- Modals: menu, how-to, gazette, end ----------
@@ -354,14 +387,15 @@ cv.addEventListener('pointerdown', e => {
   const P = G.P; if (P.charge < RALLY.cost) return toast(`A rally order needs ⚡${RALLY.cost} charge.`);
   const n = rally(G.battle, G.town, cmd);
   if (!n) return toast(cmd.lane !== undefined ? 'No robots near the mine to send there.' : 'No robots on that side to send.');
-  P.charge -= RALLY.cost; SFX.whistle(); renderHUD();
+  P.charge -= RALLY.cost; SFX.whistle(); renderHUD(); saveGame();
   toast(cmd.bldg ? `${n} robot${n === 1 ? '' : 's'} sent at the ${BLDG.info[cmd.bldg].name}` : cmd.hall ? `${n} robot${n === 1 ? '' : 's'} sent at the Town Hall` : `${n} robot${n === 1 ? '' : 's'} switched to ${LANES[cmd.lane].name}`);
 });
 
 function showMenu() {
   G.screen = 'menu'; hideAll(); G.tod = 1; modal.className = 'clear';
   const sv = loadSave();
-  modal.innerHTML = `<div class="menu">${sv ? `<button class="btn big" data-a="continue">▶ Continue (Day ${sv.P.day})</button>` : ''}<button class="btn ${sv ? '' : 'big'}" data-a="play">${sv ? 'New Game' : '▶ New Game'}</button><button class="btn" data-a="quick">Skip the intro</button><button class="btn" data-a="howto">How to play</button><button class="btn" data-a="meta">🧠 The Mine Remembers (${meta().cores})</button>
+  const where = !sv ? '' : sv.phase === 'night' ? `Night ${sv.night + 1}` : sv.phase === 'gazette' ? `Morning, Day ${sv.P.day}` : `Day ${sv.P.day}`;
+  modal.innerHTML = `<div class="menu">${sv ? `<button class="btn big" data-a="continue">▶ Continue (${where})</button>` : ''}<button class="btn ${sv ? '' : 'big'}" data-a="play">${sv ? 'New Game' : '▶ New Game'}</button><button class="btn" data-a="quick">Skip the intro</button><button class="btn" data-a="howto">How to play</button><button class="btn" data-a="meta">🧠 The Mine Remembers (${meta().cores})</button>
     <div class="diff">${Object.keys(DIFFICULTY).map(k => `<button class="btn small ${chosenDiff() === k ? 'on' : ''}" data-a="diff" data-k="${k}" title="${DIFFICULTY[k].desc}">${DIFFICULTY[k].name}</button>`).join('')}</div>
     <div class="diffdesc">${DIFFICULTY[chosenDiff()].desc}${sv ? ' (for new games)' : ''}</div></div>`;
 }
@@ -374,7 +408,7 @@ function showHowTo() {
   <li><b>Sun = power.</b> Your solar panels charge the battery at nightfall. Every robot needs charge to wake. Cloudy days and dust storms mean weak nights.</li>
   <li><b>Night:</b> assign robots to the three roads and release them. They fight their way to the Town Hall. Recall the survivors to save them for tomorrow. <b>Rally</b> (⚡${RALLY.cost} each): click a road near the mine to switch robots that haven't reached the first posts, or click a building or the Hall to retarget a side road.</li>
   <li><b>The town learns.</b> It remembers which roads you used and what you sent, and builds counters at dawn. Feint, switch roads, change your mix. Its carpenters can only put up two posts a day, and a wrecked post leaves rubble for three days, so press an advantage while it lasts.</li>
-  <li><b>Information costs.</b> Towers built since dawn are hidden until you scout or attack. Telegrams reveal the Sheriff's plans, unless he knows you're listening.</li>
+  <li><b>Information costs.</b> Towers built since dawn stay hidden until you scout a road, or your robots get within range. Staying in the mine — or recalling before contact — shows you nothing. Telegrams reveal the Sheriff's plans, unless he knows you're listening.</li>
   <li><b>Salvage:</b> wrecked towers drop parts on the battlefield. A Gatling Nest gives you a Gatling Bot; a Tesla Coil gives you Sparky. Collect them the next day before the town does.</li>
   <li><b>Buildings:</b> North Ridge and Dry Creek pass the Saloon, Bank and Store, and the Hotel, Sheriff's Office and Smithy. Send a road's robots at one of them: wrecking it shakes the Hall (-${BLDG.hallHit}) and costs the town something (fewer deputies, less money, no barricades...) until its crews rebuild it, which takes one of their two builds and a full day. Hit the same row night after night and the town posts guns among the buildings. Main Road goes straight for the Hall.</li>
   <li><b>Weather:</b> the sun charges your battery, and later the town's Tesla Coils through mirrors on its roofs. A Barometer (Workshop) shows the next two days.</li>
@@ -414,8 +448,9 @@ modal.addEventListener('click', e => {
   else if (a === 'unlock') { const m = meta(), u = META.unlocks[b.dataset.k]; if (u && m.cores >= u.cost && !m.owned.includes(b.dataset.k)) { m.cores -= u.cost; m.owned.push(b.dataset.k); saveMeta(m); SFX.build(); } showMeta(); }
   else if (a === 'diff') { try { localStorage.setItem(DIFF_KEY, b.dataset.k); } catch (e) { } showMenu(); }
   else if (a === 'continue') continueGame();
-  else if (a === 'play') { modal.classList.add('hidden'); newGame(true); }
-  else if (a === 'quick') { modal.classList.add('hidden'); newGame(false); }
+  else if (a === 'play') confirmNewGame(true);
+  else if (a === 'quick') confirmNewGame(false);
+  else if (a === 'confirmnew') { clearSave(); modal.classList.add('hidden'); newGame(b.dataset.k === '1'); }
   else if (a === 'howto') showHowTo(); else if (a === 'back') showMenu();
   else if (a === 'gz') { const cb = G.gzCb; G.gzCb = null; modal.classList.add('hidden'); cb && cb(); }
 });
@@ -427,8 +462,17 @@ muteBtn.addEventListener('click', () => { SFX.toggle(); showMute(); });
 addEventListener('keydown', e => { if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey && !/INPUT|TEXTAREA/.test(e.target.tagName)) { SFX.toggle(); showMute(); } });
 addEventListener('keydown', e => { if (e.key === 'Escape') { if (G.screen === 'intro') { G.screen = 'gazette'; firstMorning(); } else if (G.cardKind && G.cardKind !== 'plan') closeCard(); } });
 
+function confirmNewGame(withIntro) {
+  const sv = loadSave();
+  if (!sv) { modal.classList.add('hidden'); newGame(withIntro); return; }
+  const where = sv.phase === 'night' ? `Night ${sv.night + 1}` : `Day ${sv.P.day}`;
+  modal.className = '';
+  modal.innerHTML = `<div class="panel howto"><h2>Start a new game?</h2><div class="sub">A game is already saved (${where}). Starting over replaces it. The mine does not give a replaced game back.</div>
+    <div style="text-align:center;margin-top:8px"><button class="btn red" data-a="confirmnew" data-k="${withIntro ? '1' : '0'}">Replace the save</button> <button class="btn" data-a="back">Keep the save</button></div></div>`;
+}
+
 // ---------- Loop ----------
-let last = performance.now(), lastHud = 0;
+let last = performance.now(), lastHud = 0, lastSave = 0;
 function frame(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now; G.t += dt;
   G.tod += (G.todTarget - G.tod) * Math.min(1, dt * 1.2);
@@ -441,9 +485,22 @@ function frame(now) {
     $('caption').textContent = cap.slice(0, Math.floor(lt * 45));
     if (r.done) { G.screen = 'gazette'; firstMorning(); }
   } else {
-    if (G.screen === 'night' && G.battle) { for (let i = 0; i < G.speed; i++) stepBattle(G.battle, G.town, dt); if (now - lastHud > 250) { renderHUD(); lastHud = now; } if (G.battle.over && !G.ending) { G.ending = true; setTimeout(() => { G.ending = false; endNight(); }, G.battle.won ? 2200 : 900); } }
+    if (G.screen === 'night' && G.battle) {
+      if (!G.battle.over) {
+        G.battleAcc = (G.battleAcc || 0) + dt * (G.speed || 1);
+        if (G.battleAcc > BATTLE_DT * 10) G.battleAcc = BATTLE_DT * 10;
+        let stepped = false;
+        while (G.battleAcc >= BATTLE_DT) {
+          stepBattle(G.battle, G.town, BATTLE_DT); G.battleAcc -= BATTLE_DT; stepped = true;
+          if (G.battle.over) { G.battleAcc = 0; break; }
+        }
+        if (stepped && now - lastSave > 100) { saveGame(); lastSave = now; }
+      }
+      if (now - lastHud > 250) { renderHUD(); lastHud = now; }
+      if (G.battle.over && !G.ending) { G.ending = true; saveGame(); setTimeout(() => { G.ending = false; endNight(); }, G.battle.won ? 2200 : 900); }
+    }
     drawWorld(ctx, G, G.t);
-    if (G.screen === 'plan' || G.screen === 'day') {
+    if (G.screen === 'plan' || G.screen === 'day' || G.screen === 'night') {
       // ghost markers on lane slots the player hasn't seen (guard spots only once you've hit that row of buildings)
       ctx.save(); ctx.globalAlpha = .8;
       LANES.forEach((L, l) => L.slots.forEach((s, k) => { const tw = G.town.towers.find(t => t.lane === l && t.slot === k); if ((tw && tw.seen) || G.town.rubble.some(r => r.lane === l && r.slot === k) || (s.guard && !tw && G.town.bldgHeat[l] < .3)) return; drawUnknown(ctx, s.x, s.y, G.t); }));

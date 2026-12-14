@@ -8,6 +8,8 @@ For sweeps, `require('./sim')` and call `setOverrides({ TUNING: { deputiesBase: 
 
 The simulator loads the game's own rules (`js/art.js`, `js/data.js`, `js/town.js`, `js/battle.js`) into a Node sandbox, so the town AI and the night battles are the real code. Sound calls do nothing. The day and night flow from `js/main.js` (scavenging, nightfall, launch, end of night, telegraph, sabotage) is copied into `sim.js`, because `main.js` is tied to the page. **If you change one of those rules in `main.js`, change it in `sim.js` too.**
 
+Nights step at `BATTLE_DT` (0.05s, from `js/battle.js`) — the same fixed step the page accumulates — and cooldowns keep the leftover fraction of a step. Don't pass a different `dt` into `stepBattle` from here; the page and the sim have to fire at the same rate. `node sim/checks.js` covers fog of war, Boomer wipes, rally accounting, that fire rate, and save migration.
+
 Each game runs about 0.15 s. Random numbers are seeded, so a run with the same seed gives the same result.
 
 ## The bots
@@ -30,7 +32,25 @@ All bots see every tower (a human has to scout) and send everything down the lea
 - **hall dmg**: total Town Hall damage over the game. **lowest hall**: the lowest Hall HP reached, as a share of its maximum. These still move when nobody wins.
 - **delay**: nights the Cavalry was delayed. **crates seized / arrived**: Denver shipments per game. **freight**: freight trains derailed. **ambushes**: rail guard ambushes. **bldgs**: town buildings wrecked per game.
 
-## Current results, after the first-wave fix (300 games each)
+## Fire-rate fix (12 Dec 2026, 200 games, seed 1)
+
+Combat now steps at `BATTLE_DT` and keeps cooldown overshoot, so a Gatling Nest fires at 1/0.12 instead of once per `ceil(rate/dt)` frames. On the old code a 60-second nest got 400 shots at the sim's 0.05s step, 450 at 60 Hz and 480 at 144 Hz (ideal 500). After the fix those three steps land on 500, 499 and 500. Sheriffs were already on time at 60 Hz; the sim's coarse step had been firing them slow as well. No `TUNING` numbers were changed. Win rates fell because the sim had been the easy outlier:
+
+| strategy | before | after |
+|---|---|---|
+| naive | 0% | 0% |
+| bank | 3% | 0% |
+| simple | 16% | 3% |
+| best | 20% | 4% |
+| best+trestle-prestrike | 28% | 12% |
+| best+both | 26% | 12% |
+| best+bldg | 18% | 4% |
+
+`best` at the other difficulties, same sample: Greenhorn 20%, Desperado 1% (previously quoted as 38% / 19% / 10% on an older, slower-firing sim).
+
+The tables below are the earlier measurements, from before this fix.
+
+## Earlier results, after the first-wave fix (300 games each, before the fire-rate fix)
 Seed 1:
 ```
 strategy                wins   ±     win night  late wins  hall dmg  lowest hall  delay  crates seized  freight  ambushes  crates arrived

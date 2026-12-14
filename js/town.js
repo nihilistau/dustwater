@@ -19,6 +19,8 @@ function moodOf(p) { return p < 20 ? 'Calm' : p < 40 ? 'Uneasy' : p < 60 ? 'Nerv
 
 // Called at dawn after night N. `report` = what the town saw last night.
 function townDawn(T, night, report, weather) {
+  if (!T.mirrors) T.mirrors = [];
+  if (!T.bldgHeat) T.bldgHeat = [0, 0, 0];
   T.builds = []; T.lastDawn = night;
   // 0. buildings the crews started on yesterday are back up, and the Hall gets back what their collapse cost it
   const B = T.bldg, down = k => B[k].down;
@@ -191,4 +193,75 @@ function gazette(T, night, report, P) {
   if (night >= due - 4 && night < due) body.push(`A wire from Fort Bridger: the U.S. Cavalry will arrive by rail in ${due - night} day${due - night === 1 ? '' : 's'}. "Hold on, Dustwater."`);
   const ads = ['FOR SALE: one mine cart, gently used, possibly haunted. Inquire at the Smithy.', 'LOST: one (1) bedframe from the junkyard. If found, do not reassemble.', "DR. FENWICK'S NERVE TONIC: for jitters, clanks, and visions of red eyes. 25¢.", 'WANTED: brave men for night watch. Must own hat.', 'GIDEON & SONS SANDBAGS - now in "extra sandy."'];
   return { head, deck, body, ad: S('ad', {}, pick(ads)), mood };
+}
+
+// Memory cores for a finished run. `wreckedBefore` is what earlier dawns already recorded; `wreckedThisNight`
+// is this battle's buildings, which victory and the last night never pass through townDawn.
+function coresForRun(activeNights, wreckedBefore, wreckedThisNight, won) {
+  return (activeNights || 0) + (wreckedBefore || 0) + (wreckedThisNight || 0) + (won ? META.win : 0);
+}
+
+// Old saves (v1) predate sun mirrors, custom designs, the owl and a few town fields. Fill them so dawn
+// doesn't crash once the town can build Tesla Coils, and so a half-written record still loads.
+const SAVE_VERSION = 2;
+function normalizeSave(s) {
+  if (!s || !s.P || !s.town) return null;
+  if (s.v !== 1 && s.v !== SAVE_VERSION) return null;
+  const P = s.P, T = s.town, v = s.v;
+  P.designs = Array.isArray(P.designs) ? P.designs : [];
+  P.owlUsed = !!P.owlUsed;
+  P.barometer = !!P.barometer;
+  P.telegrams = Array.isArray(P.telegrams) ? P.telegrams : [];
+  P.wrecks = P.wrecks && typeof P.wrecks === 'object' ? P.wrecks : {};
+  P.parts = Object.assign({ scrap: 0, gear: 0, wire: 0, glass: 0, dynamite: 0, barrel: 0, coil: 0 }, P.parts || {});
+  P.robots = P.robots || {};
+  if (P.slots == null) P.slots = 3;
+  if (P.panels == null) P.panels = 3;
+  if (P.cap == null) P.cap = 40;
+  if (P.charge == null) P.charge = 0;
+  if (P.day == null) P.day = (s.night || 0) + 1;
+  if (!P.weather) P.weather = WEATHER[0];
+  if (!Array.isArray(P.forecast) || !P.forecast.length) P.forecast = [WEATHER[0], WEATHER[0]];
+  // Nights already survived under the old "one core a night" rule still count. Later nights have to be fought.
+  if (typeof P.activeNights !== 'number') P.activeNights = v < SAVE_VERSION ? (s.night || 0) : 0;
+  T.mirrors = Array.isArray(T.mirrors) ? T.mirrors : [];
+  if (T.sun == null) T.sun = 1;
+  if (!Array.isArray(T.bldgHeat) || T.bldgHeat.length !== 3) T.bldgHeat = [0, 0, 0];
+  T.rubble = Array.isArray(T.rubble) ? T.rubble : [];
+  T.news = Array.isArray(T.news) ? T.news : [];
+  T.builds = Array.isArray(T.builds) ? T.builds : [];
+  T.towers = Array.isArray(T.towers) ? T.towers : [];
+  T.bars = Array.isArray(T.bars) ? T.bars : [null, null, null];
+  while (T.bars.length < 3) T.bars.push(null);
+  T.lineCut = !!T.lineCut;
+  T.deputiesLost = T.deputiesLost || 0;
+  T.railJobs = T.railJobs || 0;
+  T.denverOrders = T.denverOrders || 0;
+  T.wrecked = T.wrecked || 0;
+  T.taps = T.taps || 0;
+  T.knowsTap = !!T.knowsTap;
+  if (!T.threat || T.threat.length !== 3) T.threat = [0, 0, 0];
+  if (!T.comp) T.comp = { swarm: 0, armor: 0, boom: 0, ranged: 0 };
+  if (T.paranoia == null) T.paranoia = 8;
+  if (T.budget == null) T.budget = 0;
+  if (T.pop == null) T.pop = 212;
+  if (T.lastNight == null) T.lastNight = LAST_NIGHT;
+  if (T.hallMax == null) T.hallMax = 1800;
+  if (T.hallHp == null) T.hallHp = T.hallMax;
+  if (T.deputies == null) T.deputies = 3;
+  if (T.belief == null) T.belief = 1;
+  if (T.nextId == null) T.nextId = (T.towers.reduce((m, t) => Math.max(m, t.id || 0), 0) + 1);
+  if (!T.bldg) T.bldg = {};
+  BUILDINGS.forEach(b => {
+    const st = T.bldg[b.key];
+    if (!st) T.bldg[b.key] = { key: b.key, bldg: true, lane: b.lane, x: b.x, y: b.lane === 0 ? b.y + 12 : b.y - b.h + 18, hp: BLDG.hp, max: BLDG.hp, down: false, repairing: false, hit: 0 };
+    else { if (st.hp == null) st.hp = st.max || BLDG.hp; if (st.max == null) st.max = BLDG.hp; if (st.hit == null) st.hit = 0; }
+  });
+  s.night = s.night || 0;
+  s.diff = DIFFICULTY[s.diff] ? s.diff : 'normal';
+  s.phase = s.phase === 'night' || s.phase === 'gazette' ? s.phase : 'day';
+  if (s.phase === 'night' && !s.battle) s.phase = 'day';
+  if (s.phase === 'gazette' && !s.gazette) s.phase = 'day';
+  s.v = SAVE_VERSION;
+  return s;
 }
