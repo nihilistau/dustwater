@@ -39,6 +39,7 @@ best+trestle-prestrike ~3% and smart ~10% (40 games each), which is about Desper
 barricade and lie outputs, then 10 generations. Validation: bots win 0% against it at full strength (15% against the
 hand-written town; the bots have changed since the first run). It was stronger than before on Pinkerton, so Pinkerton
 now also starts with 2 deputies instead of 3: best 3%, smart 9%, best+trestle-prestrike 6% (200 games each).
+After the fixed-step fire-rate fix (PR #1) it also starts with a 50 budget instead of 70, which puts it back at best 4%, smart 9%.
 `train/state.json` records the layout; an old-layout state is converted on load.
 
 What it learned, from watching it play: it piles defences onto the road you actually used (and eases off once that road is built up), and it leans hard on

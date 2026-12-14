@@ -46,7 +46,7 @@ Combat now steps at `BATTLE_DT` and keeps cooldown overshoot, so a Gatling Nest 
 | best+both | 26% | 12% |
 | best+bldg | 18% | 4% |
 
-`best` at the other difficulties, same sample: Greenhorn 20%, Desperado 1% (previously quoted as 38% / 19% / 10% on an older, slower-firing sim).
+`best` at the other difficulties, same sample: Greenhorn 20%, Desperado 1% (previously quoted as 38% / 19% / 10% on an older, slower-firing sim). The difficulties were then retuned to bring the spread back; see DESIGN.md (best bot now Greenhorn 46%, Prospector 23%, Desperado 16%, Pinkerton 4%).
 
 The tables below are the earlier measurements, from before this fix.
 

@@ -118,18 +118,19 @@ const TUNING = {
   rubbleNights: 3, // a wrecked tower leaves rubble: the town can't build on that slot for this many dawns
   brain: 0, // 1 = the trained town brain (js/brain.js) picks roads, counters, barricades and lies instead of the hand-written rules
   counterSkill: 1, // chance the town builds the right counter to what it has seen (otherwise a random tower)
-  deputiesBase: 3, deputiesEvery: 3 // deputies firing from the Hall: base + night / every. The biggest lever on difficulty by far.
+  deputiesBase: 3, deputiesEvery: 4.5 // deputies firing from the Hall: base + floor(night / every). The biggest lever on difficulty by far.
 };
 
 // Difficulty: each level replaces some TUNING numbers for the run (see applyDifficulty). Calibrated with sim/sim.js.
 const TUNING_BASE = Object.assign({}, TUNING);
 const DIFFICULTY = {
-  // win rates for the simulator's best bot (200 games): easy 38%, normal 19%, hard 10%
-  easy: { name: 'Greenhorn', desc: 'A sleepy town: deputies arrive slowly and money is tight.', tuning: { deputiesEvery: 5, budgetPerNight: 20 } },
+  // Win rates, best bot / smart bot (200 games, seeds 3 and 4), retuned after the fixed-step fire-rate fix made the
+  // town's guns fire as fast as they should: easy 46/60%, normal 23/42%, hard 16/30%, Pinkerton 4/9%.
+  easy: { name: 'Greenhorn', desc: 'A sleepy town: only two deputies at the start and an empty treasury.', tuning: { deputiesBase: 2, deputiesEvery: 3, budgetBase: 25, budgetPerNight: 20 } },
   normal: { name: 'Prospector', desc: 'The town as intended.', tuning: {} },
-  hard: { name: 'Desperado', desc: 'A town that saw you coming: a new deputy every other night.', tuning: { deputiesEvery: 2 } },
-  // the trained town brain (js/brain.js) with a leaner town to make up for it: best bot 3%, smart bot 9% (200 games each)
-  learning: { name: 'Pinkerton', desc: 'A town that learns. Its brain was trained on thousands of simulated sieges, and it lies on the telegraph when it knows you are listening.', tuning: { brain: 1, deputiesBase: 2, deputiesEvery: 5, budgetPerNight: 20 } }
+  hard: { name: 'Desperado', desc: 'A town that saw you coming: new deputies keep arriving.', tuning: { deputiesEvery: 3.5 } },
+  // the trained town brain (js/brain.js) with a leaner town to make up for it
+  learning: { name: 'Pinkerton', desc: 'A town that learns. Its brain was trained on thousands of simulated sieges, and it lies on the telegraph when it knows you are listening.', tuning: { brain: 1, deputiesBase: 2, deputiesEvery: 5, budgetBase: 50, budgetPerNight: 20 } }
 };
 function applyDifficultyLevel(key) { Object.assign(TUNING, TUNING_BASE, (DIFFICULTY[key] || DIFFICULTY.normal).tuning); }
 
